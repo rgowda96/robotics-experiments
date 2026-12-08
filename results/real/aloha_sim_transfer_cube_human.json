@@ -17,8 +17,8 @@
   "limits": {
     "jitter_limit": 0.972,
     "idle_limit_s": 1.0,
-    "tracking_limit": 85.931
+    "tracking_limit": 67.642
   },
-  "seconds": 1.1,
+  "seconds": 1.2,
   "codebase_version": "v3.0"
 }

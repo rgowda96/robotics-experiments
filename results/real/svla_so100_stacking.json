@@ -24,6 +24,6 @@
     "idle_limit_s": 2.455,
     "tracking_limit": 5.0
   },
-  "seconds": 1.2,
+  "seconds": 1.5,
   "codebase_version": "v3.0"
 }
