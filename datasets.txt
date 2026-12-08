@@ -1,0 +1,8 @@
+# Public LeRobot datasets the checker is run on (one Hugging Face id per line)
+lerobot/svla_so100_pickplace          # real SO-100 arm
+lerobot/svla_so100_stacking           # real SO-100 arm
+lerobot/svla_so100_sorting            # real SO-100 arm
+lerobot/aloha_static_coffee           # real ALOHA, two arms
+lerobot/pusht                         # simulated, human teleoperation
+lerobot/aloha_sim_insertion_human     # simulated ALOHA, human teleoperation
+lerobot/aloha_sim_transfer_cube_human # simulated ALOHA, human teleoperation

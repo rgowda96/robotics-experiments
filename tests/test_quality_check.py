@@ -32,10 +32,13 @@ def write_dataset(root, episodes, per_episode_files=True):
     os.makedirs(os.path.join(root, "data"), exist_ok=True)
     os.makedirs(os.path.join(root, "meta"), exist_ok=True)
     frames = []
-    for ep, (act, ts, succ) in enumerate(episodes):
+    for ep, e in enumerate(episodes):
+        act, ts, succ = e[:3]
+        # the robot reaches each commanded position 2 frames later (normal control lag)
+        state = e[3] if len(e) > 3 else np.vstack([np.repeat(act[:1], 2, 0), act[:-2]])
         df = pd.DataFrame({
             "episode_index": ep, "frame_index": np.arange(len(act)), "timestamp": ts,
-            "observation.state": list(act), "action": list(act), "next.success": succ,
+            "observation.state": list(state.astype(np.float32)), "action": list(act), "next.success": succ,
         })
         frames.append(df)
     if per_episode_files:
@@ -48,15 +51,7 @@ def write_dataset(root, episodes, per_episode_files=True):
 
 
 def run_checker(root):
-    info, df = qc.load_dataset(root)
-    all_a = qc.stack(df["action"])
-    span = np.maximum(all_a.max(0) - all_a.min(0), 1e-6)
-    rows = []
-    for idx, ep in df.groupby("episode_index"):
-        r = qc.measure_episode(ep.sort_values("frame_index"), info["fps"], span)
-        r["episode_index"] = int(idx)
-        rows.append(r)
-    qc.score_all(rows)
+    _, _, rows, _ = qc.analyze(root)
     return {r["episode_index"]: r for r in rows}
 
 
@@ -142,3 +137,87 @@ def test_command_line_writes_report_and_csv(tmp_path):
 def test_missing_data_folder_gives_clear_error(tmp_path):
     with pytest.raises(SystemExit, match="No parquet files"):
         qc.load_dataset(str(tmp_path))
+
+
+# ---------- real-robot checks ----------
+
+def lagged(act, lag=2):
+    return np.vstack([np.repeat(act[:1], lag, 0), act[:-lag]])
+
+
+@pytest.fixture
+def robot(tmp_path):
+    """10 good demos + a frozen sensor + a stalled arm + a bad one to drop on export."""
+    eps = [smooth_episode(seed=i) for i in range(10)]
+
+    act, ts, succ = smooth_episode(seed=30)                       # 10: sensor freezes 1.5 s
+    state = lagged(act); state[80:95] = state[80]
+    eps.append((act, ts, succ, state))
+
+    act, ts, succ = smooth_episode(seed=31)                       # 11: arm stalls, stops following
+    state = lagged(act); state[50:170] = state[50]
+    state[50:170] += np.random.default_rng(3).normal(0, 0.01, state[50:170].shape)  # still noisy, not frozen
+    eps.append((act, ts, succ, state))
+
+    act, ts, succ = smooth_episode(seed=32)                       # 12: failed
+    eps.append((act, ts, np.zeros_like(succ)))
+
+    act, ts, succ = smooth_episode(seed=33)                       # 13: 8 s dead time after success
+    act = np.concatenate([act, np.repeat(act[-1:], 80, 0)])
+    eps.append((act, np.arange(len(act)) / FPS, np.concatenate([succ, np.ones(80, bool)])))
+
+    write_dataset(str(tmp_path), eps)
+    return str(tmp_path)
+
+
+def test_good_robot_demos_track_their_commands(robot):
+    out = run_checker(robot)
+    for ep in range(10):
+        assert out[ep]["verdict"] == "keep", (ep, out[ep]["flags"])
+        assert out[ep]["tracking_err"] < 1.0
+
+
+def test_frozen_sensor_is_flagged(robot):
+    r = run_checker(robot)[10]
+    assert r["verdict"] == "review"
+    assert any(f.startswith("sensor froze 1.") for f in r["flags"]), r["flags"]
+
+
+def test_stalled_arm_is_flagged(robot):
+    r = run_checker(robot)[11]
+    assert r["verdict"] == "review"
+    assert "robot not following commands" in r["flags"]
+    assert not any(f.startswith("sensor froze") for f in r["flags"])
+
+
+def test_export_writes_clean_trimmed_dataset(robot, tmp_path):
+    info, df, rows, _ = qc.analyze(robot)
+    out = tmp_path / "clean"
+    kept, removed = qc.export(robot, str(out), info, df, rows)
+    clean_info, clean_df, clean_rows, _ = qc.analyze(str(out))
+    assert kept == 11                                   # 10 good + the dead-time one; 3 dropped
+    assert sorted(clean_df.episode_index.unique()) == list(range(10)) + [13]
+    ep13 = clean_df[clean_df.episode_index == 13]
+    assert len(ep13) == 190 + 5 + 1                     # trimmed to half a second after success
+    assert all(r["verdict"] == "keep" for r in clean_rows)
+    cleaning = json.load(open(out / "meta" / "cleaning.json"))
+    assert cleaning["dropped_episodes"] == [10, 11, 12]
+
+
+def test_summary_counts(robot):
+    info, df, rows, limits = qc.analyze(robot)
+    s = qc.summarize(robot, info, rows, limits)
+    assert s["episodes"] == 14 and s["verdicts"] == {"keep": 11, "review": 2, "reject": 1}
+    assert s["flag_counts"]["sensor froze"] == 1
+    assert s["flag_counts"]["robot not following commands"] == 1
+    assert s["episodes_needing_trim"] == 1
+
+
+def test_only_needed_columns_are_loaded(tmp_path):
+    write_dataset(str(tmp_path), [smooth_episode(seed=i) for i in range(3)])
+    f = tmp_path / "data" / "episode_000000.parquet"
+    df = pd.read_parquet(f)
+    df["observation.images.cam"] = [b"x" * 1000] * len(df)   # a wide column we must not load
+    df.to_parquet(f)
+    _, loaded = qc.load_dataset(str(tmp_path))
+    assert "observation.images.cam" not in loaded.columns

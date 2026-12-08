@@ -22,6 +22,15 @@ python quality_check.py pusht --report pusht_report.html
 
 Open the `.html` report in a browser: worst episodes first, each with its action trace and reasons. Scores are also saved to `quality_scores.csv`.
 
+```bash
+# write a cleaned copy: kept episodes only, dead time after success trimmed
+python quality_check.py path/to/dataset --export path/to/clean --json summary.json
+```
+
+## Real robot data
+
+`real_data_check.py` downloads public LeRobot datasets (tables only, no videos), checks each one, and writes a comparison to [`results/real/SUMMARY.md`](results/real/SUMMARY.md). A GitHub Actions job reruns it whenever the checker or [`datasets.txt`](datasets.txt) changes, so every improvement is tested on real SO-100 and ALOHA data, not just simulation.
+
 ## What it checks
 
 | Check | Catches | Verdict |
@@ -32,6 +41,8 @@ Open the `.html` report in a browser: worst episodes first, each with its action
 | Idle time | Long pauses before the task is done | review |
 | Length | Active time far longer than the rest of the dataset | review |
 | Dead time | Recording that continues after success | a "trim" fix, not a flag |
+| Frozen sensor | The robot's measured state stops changing while commands keep moving (stuck or disconnected sensor) | review |
+| Robot not following commands | Measured joint positions stray far from the commanded ones (stall, collision, bad calibration); position-controlled arms only | review |
 
 Limits for shakiness, idle time and length come from each dataset's own median and spread, so it works on any robot without tuning.
 
@@ -66,13 +77,13 @@ python e2_train_eval.py e2/mixed e2/splits.json --seeds 3 --episodes 50
 | `record_demos.py` | Records simulated demos from five operator styles, with hidden ground truth |
 | `make_splits.py` | Builds the clean / mixed / filtered training sets |
 | `e2_train_eval.py` | Trains and tests policies on each training set |
+| `real_data_check.py` | Downloads public datasets and checks them all; `datasets.txt` is the list |
 | `tests/` | Planted-problem tests for every check, plus simulator and training smoke tests |
 
 Run the tests with `pytest`. They also run on every push via GitHub Actions.
 
 ## Known limitations
 
-- Only tested on simulated data so far; real-robot data is next.
 - The shakiness measure can mistake very fast, curvy motion for shake.
 - It flags jittery demos that E2 showed are harmless for this policy, so it currently throws away some useful data. What counts as harmful depends on the model; measuring each demo's real effect on the robot (influence-based curation, e.g. [CUPID](https://arxiv.org/abs/2506.19121)) is the next step.
 - Datasets without a `next.success` column can't be checked for outcome.
@@ -81,5 +92,4 @@ Run the tests with `pytest`. They also run on every push via GitHub Actions.
 
 1. Run on real public LeRobot datasets and on our own SO-101 recordings.
 2. Add checks: frozen camera, gripper events with no effect, joint limits.
-3. A `--export` option that writes a trimmed, filtered copy of the dataset.
-4. Influence-based scoring that measures each demo's effect on the trained policy.
+3. Influence-based scoring that measures each demo's effect on the trained policy.

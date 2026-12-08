@@ -16,6 +16,10 @@ For every episode it measures five things a data buyer cares about:
   3. idle time    stretches where the operator's command didn't change
   4. jitter       high-frequency shake in the actions (unsteady hands)
   5. length       unusually long/short compared with the rest of the dataset
+  6. frozen sensor the robot's measured state stops changing while commands move
+  7. tracking      the robot's measured position strays far from its commands
+                   (only when state and action have the same size, e.g. joint
+                   position control on SO-100 / ALOHA arms)
 
 Thresholds for idle, jitter and length are set *relative to the dataset
 itself* (median + spread), so the tool works on any robot without tuning.
@@ -32,7 +36,14 @@ def load_dataset(root):
     files = sorted(glob.glob(os.path.join(root, "data", "**", "*.parquet"), recursive=True))
     if not files:
         raise SystemExit(f"No parquet files found under {root}/data")
-    df = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+    import pyarrow.parquet as pq
+    wanted = ["episode_index", "frame_index", "timestamp", "action",
+              "observation.state", "next.success", "next.reward"]
+    have = set(pq.read_schema(files[0]).names)
+    if "episode_index" not in have or "action" not in have:
+        raise SystemExit("Dataset needs 'episode_index' and 'action' columns")
+    cols = [c for c in wanted if c in have]
+    df = pd.concat([pd.read_parquet(f, columns=cols) for f in files], ignore_index=True)
     return info, df
 
 
@@ -50,7 +61,7 @@ def longest_run(mask):
     return best
 
 
-def measure_episode(ep, fps, action_span):
+def measure_episode(ep, fps, action_span, state_span=None):
     a = stack(ep["action"])
     n = len(a)
     out = {"frames": n}
@@ -94,6 +105,23 @@ def measure_episode(ep, fps, action_span):
     else:
         out["jitter"] = 0.0
 
+    # frozen sensor and tracking: need the robot's measured state
+    out["longest_freeze_s"] = 0.0
+    if "observation.state" in ep and state_span is not None and n > 2:
+        s = stack(ep["observation.state"])
+        ds = np.linalg.norm(np.diff(s, axis=0) / state_span, axis=1)
+        moving_cmd = da > 0.002
+        frozen = (ds < 1e-7) & moving_cmd             # state identical while commands move
+        out["longest_freeze_s"] = longest_run(frozen) / fps
+        if s.shape[1] == a.shape[1]:
+            # position control: compare where the robot is with where it was told to go,
+            # allowing up to ~0.3 s of lag; error as % of each joint's range, worst joint
+            errs = []
+            for lag in range(0, max(1, int(0.3 * fps)) + 1):
+                e = np.abs(s[lag:] - a[:n - lag]) / state_span
+                errs.append(float(np.median(np.max(e, axis=1))) * 100)
+            out["tracking_err"] = min(errs)
+
     # outcome
     if "next.success" in ep:
         out["success"] = bool(ep["next.success"].any())
@@ -116,6 +144,8 @@ def score_all(rows):
     jits = [r["jitter"] for r in rows]
     jit_hi = max(robust_upper(jits), 1.5 * float(np.median(jits)))  # floor: near-identical demos
     idle_hi = max(robust_upper([r["longest_idle_s"] for r in rows]), 1.0)
+    trk = [r["tracking_err"] for r in rows if "tracking_err" in r]
+    trk_hi = max(robust_upper(trk), 2.0 * float(np.median(trk)), 5.0) if trk else None
     # judge length on the active part only: dead time after success is reported as a trim
     active = lambda r: r["duration_s"] - r.get("trim_after_success_s", 0.0)
     durs = np.array([active(r) for r in rows])
@@ -133,6 +163,10 @@ def score_all(rows):
             flags.append("shaky actions"); score -= 25
         if r["longest_idle_s"] > idle_hi:
             flags.append(f"idle {r['longest_idle_s']:.1f}s"); score -= 15
+        if r.get("longest_freeze_s", 0) > 0.5:
+            flags.append(f"sensor froze {r['longest_freeze_s']:.1f}s"); score -= 20
+        if trk_hi is not None and r.get("tracking_err", 0) > trk_hi:
+            flags.append("robot not following commands"); score -= 20
         z = (active(r) - d_med) / d_mad
         if z > 4:
             flags.append("unusually long"); score -= 10
@@ -149,7 +183,7 @@ def score_all(rows):
             r["verdict"] = "review"
         else:
             r["verdict"] = "keep"
-    return {"jitter_limit": jit_hi, "idle_limit_s": idle_hi}
+    return {"jitter_limit": jit_hi, "idle_limit_s": idle_hi, "tracking_limit": trk_hi}
 
 # ---------- report ----------
 
@@ -241,6 +275,86 @@ Shaky limit for this dataset: {limits['jitter_limit']:.2f}; idle limit: {limits[
 {''.join(body)}</table></body></html>"""
     open(path, "w").write(html)
 
+# ---------- analysis, export, summary ----------
+
+def analyze(root):
+    """Load a dataset and score every episode. Returns (info, df, rows, limits)."""
+    info, df = load_dataset(root)
+    fps = info.get("fps", 30)
+    all_a = stack(df["action"])
+    span = np.maximum(all_a.max(0) - all_a.min(0), 1e-6)
+    state_span = None
+    if "observation.state" in df:
+        all_s = stack(df["observation.state"])
+        state_span = np.maximum(all_s.max(0) - all_s.min(0), 1e-6)
+    rows = []
+    for idx, ep in df.groupby("episode_index"):
+        ep = ep.sort_values("frame_index") if "frame_index" in ep else ep
+        r = measure_episode(ep, fps, span, state_span)
+        r["episode_index"] = int(idx)
+        rows.append(r)
+    limits = score_all(rows)
+    return info, df, rows, limits
+
+
+def summarize(root, info, rows, limits):
+    """Dataset-level numbers, for comparing many datasets."""
+    def category(flag):
+        for prefix, name in [("task failed", "task failed"), ("shaky", "shaky actions"),
+                             ("idle", "idle"), ("sensor froze", "sensor froze"),
+                             ("robot not", "robot not following commands"),
+                             ("unusually long", "unusually long"), ("unusually short", "unusually short")]:
+            if flag.startswith(prefix):
+                return name
+        return "frames dropped" if "frames dropped" in flag else flag
+
+    flags = {}
+    for r in rows:
+        for f in r["flags"]:
+            flags[category(f)] = flags.get(category(f), 0) + 1
+    verdicts = pd.Series([r["verdict"] for r in rows]).value_counts().to_dict()
+    return {
+        "dataset": os.path.basename(os.path.abspath(root)),
+        "robot_type": info.get("robot_type"),
+        "fps": info.get("fps"),
+        "episodes": len(rows),
+        "frames": int(sum(r["frames"] for r in rows)),
+        "action_dims": int(rows[0]["_actions"].shape[1]) if rows else 0,
+        "has_success_labels": any("success" in r for r in rows),
+        "verdicts": {k: int(verdicts.get(k, 0)) for k in ("keep", "review", "reject")},
+        "flag_counts": dict(sorted(flags.items(), key=lambda kv: -kv[1])),
+        "episodes_needing_trim": sum(1 for r in rows if r.get("fixes")),
+        "limits": {k: (None if v is None else round(float(v), 3)) for k, v in limits.items()},
+    }
+
+
+def export(root, out_dir, info, df, rows, include_review=False):
+    """Write a cleaned copy: kept episodes only, dead time after success trimmed.
+    Writes data and meta only (videos are not copied)."""
+    ok = {"keep"} | ({"review"} if include_review else set())
+    keep = {r["episode_index"]: r for r in rows if r["verdict"] in ok}
+    parts = []
+    for idx, ep in df[df.episode_index.isin(keep)].groupby("episode_index"):
+        ep = ep.sort_values("frame_index") if "frame_index" in ep else ep
+        if "next.success" in ep and ep["next.success"].any():
+            first = int(np.argmax(ep["next.success"].to_numpy()))
+            pad = int(round(0.5 * info.get("fps", 30)))      # keep half a second after success
+            ep = ep.iloc[: first + pad + 1]
+        parts.append(ep)
+    os.makedirs(os.path.join(out_dir, "data", "chunk-000"), exist_ok=True)
+    os.makedirs(os.path.join(out_dir, "meta"), exist_ok=True)
+    clean = pd.concat(parts, ignore_index=True) if parts else df.iloc[:0]
+    clean.to_parquet(os.path.join(out_dir, "data", "chunk-000", "file-000.parquet"))
+    new_info = dict(info, total_episodes=len(keep), total_frames=int(len(clean)),
+                    cleaned_from=os.path.basename(os.path.abspath(root)),
+                    cleaning_note="data and meta only; videos not copied")
+    json.dump(new_info, open(os.path.join(out_dir, "meta", "info.json"), "w"), indent=2)
+    json.dump({"kept_episodes": sorted(keep), "dropped_episodes":
+               sorted(r["episode_index"] for r in rows if r["episode_index"] not in keep)},
+              open(os.path.join(out_dir, "meta", "cleaning.json"), "w"), indent=2)
+    return len(keep), int(len(df) - len(clean))
+
+
 # ---------- main ----------
 
 def main():
@@ -248,21 +362,13 @@ def main():
     p.add_argument("dataset")
     p.add_argument("--report", default="quality_report.html")
     p.add_argument("--csv", default="quality_scores.csv")
+    p.add_argument("--json", help="write a dataset-level summary to this file")
+    p.add_argument("--export", help="write a cleaned copy of the dataset to this folder")
+    p.add_argument("--include-review", action="store_true", help="with --export, also keep 'review' episodes")
     p.add_argument("--truth", help="optional CSV with episode_index,operator_style to compare against")
     args = p.parse_args()
 
-    info, df = load_dataset(args.dataset)
-    fps = info.get("fps", 30)
-    all_a = stack(df["action"])
-    span = np.maximum(all_a.max(0) - all_a.min(0), 1e-6)
-
-    rows = []
-    for idx, ep in df.groupby("episode_index"):
-        ep = ep.sort_values("frame_index") if "frame_index" in ep else ep
-        r = measure_episode(ep, fps, span)
-        r["episode_index"] = int(idx)
-        rows.append(r)
-    limits = score_all(rows)
+    info, df, rows, limits = analyze(args.dataset)
 
     truth = None
     if args.truth:
@@ -273,6 +379,11 @@ def main():
     out = pd.DataFrame([{k: v for k, v in r.items() if not k.startswith("_")} for r in rows])
     out["flags"] = out["flags"].apply("; ".join)
     out.to_csv(args.csv, index=False)
+    if args.json:
+        json.dump(summarize(args.dataset, info, rows, limits), open(args.json, "w"), indent=2)
+    if args.export:
+        kept, dropped_frames = export(args.dataset, args.export, info, df, rows, args.include_review)
+        print(f"Exported {kept} episodes to {args.export} ({dropped_frames} frames removed)")
 
     print(out["verdict"].value_counts().to_string())
     print(f"\nReport: {args.report}\nScores: {args.csv}")

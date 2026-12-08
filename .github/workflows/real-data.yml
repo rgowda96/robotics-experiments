@@ -1,0 +1,48 @@
+name: real-data check
+
+# Downloads public robot datasets from Hugging Face, runs the quality checker,
+# and commits the reports to results/real/. Runs when the checker or the
+# dataset list changes, or by hand from the Actions tab.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - quality_check.py
+      - real_data_check.py
+      - datasets.txt
+      - .github/workflows/real-data.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: real-data
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: pip install numpy pandas pyarrow opencv-python-headless huggingface_hub
+      - name: Check real datasets
+        run: python real_data_check.py --datasets datasets.txt --out results/real
+      - name: Commit results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results/real
+          if git diff --cached --quiet; then
+            echo "No changes in results"
+          else
+            git commit -m "Update real-data check results [skip ci]"
+            git pull --rebase origin main
+            git push
+          fi
