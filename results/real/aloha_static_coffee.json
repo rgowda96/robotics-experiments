@@ -1,0 +1,23 @@
+{
+  "dataset": "lerobot/aloha_static_coffee",
+  "robot_type": "aloha",
+  "fps": 50,
+  "episodes": 50,
+  "frames": 55000,
+  "action_dims": 14,
+  "has_success_labels": false,
+  "verdicts": {
+    "keep": 50,
+    "review": 0,
+    "reject": 0
+  },
+  "flag_counts": {},
+  "episodes_needing_trim": 0,
+  "limits": {
+    "jitter_limit": 0.333,
+    "idle_limit_s": 1.0,
+    "tracking_limit": 16.044
+  },
+  "seconds": 1.9,
+  "codebase_version": "v3.0"
+}

@@ -1,0 +1,26 @@
+{
+  "dataset": "lerobot/pusht",
+  "robot_type": "unknown",
+  "fps": 10,
+  "episodes": 206,
+  "frames": 25650,
+  "action_dims": 2,
+  "has_success_labels": true,
+  "verdicts": {
+    "keep": 0,
+    "review": 0,
+    "reject": 206
+  },
+  "flag_counts": {
+    "task failed": 206,
+    "shaky actions": 5
+  },
+  "episodes_needing_trim": 0,
+  "limits": {
+    "jitter_limit": 1.226,
+    "idle_limit_s": 1.0,
+    "tracking_limit": 5.0
+  },
+  "seconds": 1.4,
+  "codebase_version": "v3.0"
+}

@@ -1,0 +1,26 @@
+{
+  "dataset": "lerobot/svla_so100_sorting",
+  "robot_type": "so100",
+  "fps": 30,
+  "episodes": 52,
+  "frames": 35713,
+  "action_dims": 6,
+  "has_success_labels": false,
+  "verdicts": {
+    "keep": 49,
+    "review": 3,
+    "reject": 0
+  },
+  "flag_counts": {
+    "idle": 2,
+    "unusually short": 2
+  },
+  "episodes_needing_trim": 0,
+  "limits": {
+    "jitter_limit": 0.699,
+    "idle_limit_s": 1.812,
+    "tracking_limit": 5.0
+  },
+  "seconds": 1.5,
+  "codebase_version": "v3.0"
+}

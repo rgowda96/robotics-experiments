@@ -1,0 +1,25 @@
+{
+  "dataset": "lerobot/svla_so100_pickplace",
+  "robot_type": "so100",
+  "fps": 30,
+  "episodes": 50,
+  "frames": 19631,
+  "action_dims": 6,
+  "has_success_labels": false,
+  "verdicts": {
+    "keep": 49,
+    "review": 1,
+    "reject": 0
+  },
+  "flag_counts": {
+    "unusually long": 1
+  },
+  "episodes_needing_trim": 0,
+  "limits": {
+    "jitter_limit": 0.736,
+    "idle_limit_s": 3.192,
+    "tracking_limit": 5.0
+  },
+  "seconds": 1.6,
+  "codebase_version": "v3.0"
+}
