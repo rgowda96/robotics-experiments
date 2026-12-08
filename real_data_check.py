@@ -48,6 +48,10 @@ def write_summary(results, out_dir):
         lines.append(f"| {s['dataset']} | {s['robot_type']} | {s['episodes']} | {s['fps']} | {s['action_dims']} | "
                      f"{'yes' if s['has_success_labels'] else 'no'} | {v['keep']} | {v['review']} | {v['reject']} | "
                      f"{top} | {s['episodes_needing_trim']} |")
+    warned = [s for s in results if s.get("warnings")]
+    if warned:
+        lines += ["", "**Dataset warnings**", ""]
+        lines += [f"- {s['dataset']}: {w}" for s in warned for w in s["warnings"]]
     lines += ["", "Per-dataset reports: `<name>.html` (open in a browser), scores: `<name>.csv`, numbers: `<name>.json`."]
     open(os.path.join(out_dir, "SUMMARY.md"), "w").write("\n".join(lines) + "\n")
     json.dump(results, open(os.path.join(out_dir, "all.json"), "w"), indent=2)

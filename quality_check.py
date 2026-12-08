@@ -61,6 +61,14 @@ def longest_run(mask):
     return best
 
 
+def comparable_dims(s, a, state_span, action_span):
+    """Joints where command and measured position are in the same units: similar range
+    (within 2x) and typically close to each other (median gap under 15% of the range)."""
+    ratio = state_span / np.maximum(action_span, 1e-9)
+    gap = np.median(np.abs(s - a), axis=0) / np.maximum(state_span, 1e-9)
+    return (ratio > 0.5) & (ratio < 2.0) & (gap < 0.15)
+
+
 def measure_episode(ep, fps, action_span, state_span=None):
     a = stack(ep["action"])
     n = len(a)
@@ -115,12 +123,17 @@ def measure_episode(ep, fps, action_span, state_span=None):
         out["longest_freeze_s"] = longest_run(frozen) / fps
         if s.shape[1] == a.shape[1]:
             # position control: compare where the robot is with where it was told to go,
-            # allowing up to ~0.3 s of lag; error as % of each joint's range, worst joint
-            errs = []
-            for lag in range(0, max(1, int(0.3 * fps)) + 1):
-                e = np.abs(s[lag:] - a[:n - lag]) / state_span
-                errs.append(float(np.median(np.max(e, axis=1))) * 100)
-            out["tracking_err"] = min(errs)
+            # allowing up to ~0.3 s of lag; error as % of each joint's range, worst joint.
+            # Only joints whose command and reading are in the same units count (e.g. ALOHA's
+            # gripper command and gripper reading use different scales).
+            dims = comparable_dims(s, a, state_span, action_span)
+            out["tracking_dims"] = int(dims.sum())
+            if dims.any():
+                errs = []
+                for lag in range(0, max(1, int(0.3 * fps)) + 1):
+                    e = np.abs(s[lag:, dims] - a[:n - lag, dims]) / state_span[dims]
+                    errs.append(float(np.median(np.max(e, axis=1))) * 100)
+                out["tracking_err"] = min(errs)
 
     # outcome
     if "next.success" in ep:
@@ -140,7 +153,14 @@ def robust_upper(x, k=3.0):
     return med + k * max(mad, 1e-9)
 
 
-def score_all(rows):
+def score_all(rows, warnings=None):
+    """Score every episode. `warnings` (a list) collects dataset-level problems."""
+    warnings = [] if warnings is None else warnings
+    # A. a success column that is never true says nothing about individual episodes
+    if any("success" in r for r in rows) and not any(r.get("success") for r in rows):
+        warnings.append("success labels are never true in this dataset; outcome check skipped")
+        for r in rows:
+            r.pop("success", None)
     jits = [r["jitter"] for r in rows]
     jit_hi = max(robust_upper(jits), 1.5 * float(np.median(jits)))  # floor: near-identical demos
     idle_hi = max(robust_upper([r["longest_idle_s"] for r in rows]), 1.0)
@@ -156,12 +176,19 @@ def score_all(rows):
         flags, score = [], 100.0
         if r.get("success") is False:
             flags.append("task failed"); score -= 60
+        # far shorter than the rest and not a quick success: the recording was cut off
+        aborted = r["frames"] < 2 or (active(r) < 0.25 * d_med and r.get("success") is not True)
+        if aborted:
+            flags.append(f"aborted recording ({active(r):.1f}s)"); score -= 60
+        mostly_idle = r["idle_pct"] > 60 and not aborted
+        if mostly_idle:
+            flags.append(f"mostly idle ({r['idle_pct']:.0f}%)"); score -= 50
         if r["frame_drop_pct"] > 2:
             flags.append(f"{r['frame_drop_pct']:.0f}% frames dropped")
             score -= min(40, r["frame_drop_pct"] * 2)
         if r["jitter"] > jit_hi:
             flags.append("shaky actions"); score -= 25
-        if r["longest_idle_s"] > idle_hi:
+        if r["longest_idle_s"] > idle_hi and not mostly_idle and not aborted:
             flags.append(f"idle {r['longest_idle_s']:.1f}s"); score -= 15
         if r.get("longest_freeze_s", 0) > 0.5:
             flags.append(f"sensor froze {r['longest_freeze_s']:.1f}s"); score -= 20
@@ -170,14 +197,14 @@ def score_all(rows):
         z = (active(r) - d_med) / d_mad
         if z > 4:
             flags.append("unusually long"); score -= 10
-        elif z < -4 and r.get("success") is not True:
+        elif z < -4 and r.get("success") is not True and not aborted:
             flags.append("unusually short"); score -= 10
         # fixable, not a reason to review: dead time recorded after the task was done
         r["fixes"] = (f"trim last {r['trim_after_success_s']:.1f}s (task already done)"
                       if r.get("trim_after_success_s", 0) > 2 else "")
         r["score"] = max(0, round(score))
         r["flags"] = flags
-        if r.get("success") is False or r["frame_drop_pct"] > 10:
+        if r.get("success") is False or r["frame_drop_pct"] > 10 or aborted or mostly_idle:
             r["verdict"] = "reject"
         elif flags:
             r["verdict"] = "review"
@@ -267,6 +294,7 @@ th{{background:#f3f5f8;font-weight:600}}
 <div class="card"><div class="n" style="color:{badge['reject']}">{reject}</div>reject</div>
 <div class="card"><div class="n">{sum(1 for r in rows if r.get('fixes'))}</div>need trimming</div>
 </div>
+{''.join(f'<p class="note" style="color:#b25e00"><b>Dataset warning:</b> {w}</p>' for w in limits.get('warnings', []))}
 <p class="note">Worst episodes first. <b>Action trace</b>: the robot's commanded position over time, one line per dimension.
 Smooth curves are good; fuzz means shaky control; flat stretches mean the operator paused.
 Shaky limit for this dataset: {limits['jitter_limit']:.2f}; idle limit: {limits['idle_limit_s']:.1f}s (both set from the dataset's own median and spread).</p>
@@ -293,14 +321,17 @@ def analyze(root):
         r = measure_episode(ep, fps, span, state_span)
         r["episode_index"] = int(idx)
         rows.append(r)
-    limits = score_all(rows)
+    warnings = []
+    limits = score_all(rows, warnings)
+    limits["warnings"] = warnings
     return info, df, rows, limits
 
 
 def summarize(root, info, rows, limits):
     """Dataset-level numbers, for comparing many datasets."""
     def category(flag):
-        for prefix, name in [("task failed", "task failed"), ("shaky", "shaky actions"),
+        for prefix, name in [("task failed", "task failed"), ("aborted", "aborted recording"),
+                             ("mostly idle", "mostly idle"), ("shaky", "shaky actions"),
                              ("idle", "idle"), ("sensor froze", "sensor froze"),
                              ("robot not", "robot not following commands"),
                              ("unusually long", "unusually long"), ("unusually short", "unusually short")]:
@@ -324,7 +355,9 @@ def summarize(root, info, rows, limits):
         "verdicts": {k: int(verdicts.get(k, 0)) for k in ("keep", "review", "reject")},
         "flag_counts": dict(sorted(flags.items(), key=lambda kv: -kv[1])),
         "episodes_needing_trim": sum(1 for r in rows if r.get("fixes")),
-        "limits": {k: (None if v is None else round(float(v), 3)) for k, v in limits.items()},
+        "warnings": list(limits.get("warnings", [])),
+        "limits": {k: (None if v is None else round(float(v), 3)) for k, v in limits.items()
+                   if k != "warnings"},
     }
 
 

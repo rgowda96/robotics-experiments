@@ -35,7 +35,7 @@ def write_dataset(root, episodes, per_episode_files=True):
     for ep, e in enumerate(episodes):
         act, ts, succ = e[:3]
         # the robot reaches each commanded position 2 frames later (normal control lag)
-        state = e[3] if len(e) > 3 else np.vstack([np.repeat(act[:1], 2, 0), act[:-2]])
+        state = e[3] if len(e) > 3 else np.vstack([np.repeat(act[:1], 2, 0), act[:-2]])[:len(act)]
         df = pd.DataFrame({
             "episode_index": ep, "frame_index": np.arange(len(act)), "timestamp": ts,
             "observation.state": list(state.astype(np.float32)), "action": list(act), "next.success": succ,
@@ -221,3 +221,69 @@ def test_only_needed_columns_are_loaded(tmp_path):
     df.to_parquet(f)
     _, loaded = qc.load_dataset(str(tmp_path))
     assert "observation.images.cam" not in loaded.columns
+
+
+# ---------- lessons from real datasets ----------
+
+def test_success_column_that_is_never_true_is_ignored(tmp_path):
+    """lerobot/pusht: success threshold never reached, so every demo looked failed."""
+    eps = [(a, ts, np.zeros_like(s)) for a, ts, s in (smooth_episode(seed=i) for i in range(8))]
+    write_dataset(str(tmp_path), eps)
+    _, _, rows, limits = qc.analyze(str(tmp_path))
+    assert all(r["verdict"] == "keep" for r in rows), [r["flags"] for r in rows]
+    assert any("never true" in w for w in limits["warnings"])
+
+
+def test_aborted_recordings_are_rejected(tmp_path):
+    """svla_so100_stacking: episodes of 1, 14 and 28 frames."""
+    eps = [smooth_episode(seed=i) for i in range(10)]
+    for n in (1, 14):
+        act, ts, succ = smooth_episode(seed=40)
+        eps.append((act[:n], ts[:n], np.zeros(n, bool)))
+    write_dataset(str(tmp_path), [(a, t_, s) for a, t_, s in eps])
+    out = run_checker(str(tmp_path))
+    for ep in (10, 11):
+        assert out[ep]["verdict"] == "reject"
+        assert any(f.startswith("aborted recording") for f in out[ep]["flags"])
+
+
+def test_mostly_idle_episode_is_rejected(tmp_path):
+    """svla_so100_stacking ep 39: still for 13 of 14 seconds."""
+    eps = [smooth_episode(seed=i) for i in range(10)]
+    act, ts, succ = smooth_episode(seed=41)
+    act = act.copy(); act[10:190] = act[10]
+    eps.append((act, ts, succ))
+    write_dataset(str(tmp_path), eps)
+    r = run_checker(str(tmp_path))[10]
+    assert r["verdict"] == "reject"
+    assert any(f.startswith("mostly idle") for f in r["flags"]), r["flags"]
+
+
+def test_tracking_ignores_joints_in_different_units(tmp_path):
+    """ALOHA: gripper command and gripper reading use different scales."""
+    eps = []
+    for i in range(10):
+        act, ts, succ = smooth_episode(seed=i)
+        grip_cmd = (np.sin(np.linspace(0, 6, len(act))) > 0).astype(np.float32)   # 0..1
+        act3 = np.column_stack([act, grip_cmd])
+        state = lagged(act3).copy()
+        state[:, 2] = state[:, 2] * 80 + 5                                           # 5..85 units
+        eps.append((act3, ts, succ, state))
+    write_dataset(str(tmp_path), eps)
+    out = run_checker(str(tmp_path))
+    for r in out.values():
+        assert r["tracking_dims"] == 2
+        assert r["tracking_err"] < 1.0
+        assert r["verdict"] == "keep"
+
+
+def test_quick_success_is_not_called_aborted(tmp_path):
+    """A demo that finishes very fast (object started near the goal) is short but fine."""
+    eps = [smooth_episode(seed=i) for i in range(10)]
+    act, ts, succ = smooth_episode(seed=42)
+    quick = np.zeros(200, bool); quick[15:] = True          # done after 1.5 s, then dead time
+    eps.append((act, ts, quick))
+    write_dataset(str(tmp_path), eps)
+    r = run_checker(str(tmp_path))[10]
+    assert r["verdict"] == "keep", r["flags"]
+    assert r["fixes"].startswith("trim last")
