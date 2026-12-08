@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install pandas pyarrow huggingface_hub
-      - run: python tools/fetch_sample.py lerobot/svla_so101_pickplace samples/so101_pickplace --episodes 12
+      - run: python tools/fetch_sample.py lerobot/svla_so101_pickplace samples/so101_pickplace --episodes 20
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
