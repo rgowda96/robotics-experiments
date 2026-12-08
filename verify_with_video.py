@@ -31,6 +31,14 @@ def decode(path, fps=FPS_SAMPLE):
     return frames, np.arange(len(frames)) / fps
 
 
+def grab(path, t):
+    """One frame at exactly time t (seconds into the file), as a thumbnail."""
+    cmd = ["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", path, "-frames:v", "1",
+           "-vf", f"scale={W}:{H}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    raw = subprocess.run(cmd, capture_output=True, check=True).stdout
+    return np.frombuffer(raw[:W * H * 3], np.uint8).reshape(H, W, 3)
+
+
 def episode_table(root, key):
     files = sorted(os.path.join(dp, f) for dp, _, fs in os.walk(os.path.join(root, "meta", "episodes"))
                    for f in fs if f.endswith(".parquet"))
@@ -62,18 +70,20 @@ def main():
     cache, rows = {}, []
     for _, e in eps.sort_values("episode_index").iterrows():
         fk = (int(e.chunk), int(e.file))
+        path = os.path.join(root, info["video_path"].format(video_key=key, chunk_index=fk[0], file_index=fk[1]))
         if fk not in cache:
-            path = os.path.join(root, info["video_path"].format(video_key=key, chunk_index=fk[0], file_index=fk[1]))
             cache = {fk: decode(path)}                      # one video file in memory at a time
         frames, ts = cache[fk]
-        sel = np.where((ts >= e.t0) & (ts < e.t1))[0]
-        if len(sel) == 0:                                   # episode shorter than one sample
-            sel = np.array([min(int(e.t0 * FPS_SAMPLE), len(frames) - 1)])
+        # motion: low-rate samples, staying a quarter second clear of both ends so no
+        # frame from a neighbouring episode can slip in (the 2 fps grid can straddle a boundary)
+        sel = np.where((ts >= e.t0 + 0.25) & (ts <= e.t1 - 0.25))[0]
         clip = frames[sel].astype(np.float32).mean(axis=3)
         motion = float(np.abs(np.diff(clip, axis=0)).mean() / 255 * 100) if len(clip) > 1 else 0.0
-        picks = sel[np.linspace(0, len(sel) - 1, 5).round().astype(int)]
+        # thumbnails: exact seeks, from just after the start to just before the end
+        frame_dt = 1.0 / info.get("fps", 30)
+        times = np.linspace(e.t0 + frame_dt, max(e.t0 + frame_dt, e.t1 - 2 * frame_dt), 5)
         r = dict(episode_index=int(e.episode_index), seconds=round(float(e.t1 - e.t0), 2),
-                 video_motion=round(motion, 3), _thumbs=[frames[i] for i in picks])
+                 video_motion=round(motion, 3), _thumbs=[grab(path, t) for t in times])
         if scores is not None and r["episode_index"] in scores.index:
             s = scores.loc[r["episode_index"]]
             r["verdict"] = s["verdict"]
