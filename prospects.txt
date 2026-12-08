@@ -1,4 +1,4 @@
-# Free audits: public datasets from teams that might buy a data audit
+# Public LeRobot datasets to audit with the checker
 LingYu-Robotics/lingyu-realworld-robotics-dataset
 groundedsi/RoboCap-10k
 TacVerse/TacVerse
