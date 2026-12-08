@@ -69,7 +69,7 @@ def comparable_dims(s, a, state_span, action_span):
     return (ratio > 0.5) & (ratio < 2.0) & (gap < 0.15)
 
 
-def measure_episode(ep, fps, action_span, state_span=None):
+def measure_episode(ep, fps, action_span, state_span=None, track_dims=None):
     a = stack(ep["action"])
     n = len(a)
     out = {"frames": n}
@@ -126,7 +126,7 @@ def measure_episode(ep, fps, action_span, state_span=None):
             # allowing up to ~0.3 s of lag; error as % of each joint's range, worst joint.
             # Only joints whose command and reading are in the same units count (e.g. ALOHA's
             # gripper command and gripper reading use different scales).
-            dims = comparable_dims(s, a, state_span, action_span)
+            dims = track_dims if track_dims is not None else comparable_dims(s, a, state_span, action_span)
             out["tracking_dims"] = int(dims.sum())
             if dims.any():
                 errs = []
@@ -311,14 +311,18 @@ def analyze(root):
     fps = info.get("fps", 30)
     all_a = stack(df["action"])
     span = np.maximum(all_a.max(0) - all_a.min(0), 1e-6)
-    state_span = None
+    state_span, track_dims = None, None
     if "observation.state" in df:
         all_s = stack(df["observation.state"])
         state_span = np.maximum(all_s.max(0) - all_s.min(0), 1e-6)
+        if all_s.shape[1] == all_a.shape[1]:
+            # decide once for the whole dataset which joints can be compared, so every
+            # episode is judged on the same joints
+            track_dims = comparable_dims(all_s, all_a, state_span, span)
     rows = []
     for idx, ep in df.groupby("episode_index"):
         ep = ep.sort_values("frame_index") if "frame_index" in ep else ep
-        r = measure_episode(ep, fps, span, state_span)
+        r = measure_episode(ep, fps, span, state_span, track_dims)
         r["episode_index"] = int(idx)
         rows.append(r)
     warnings = []

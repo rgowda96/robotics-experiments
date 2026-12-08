@@ -287,3 +287,20 @@ def test_quick_success_is_not_called_aborted(tmp_path):
     r = run_checker(str(tmp_path))[10]
     assert r["verdict"] == "keep", r["flags"]
     assert r["fixes"].startswith("trim last")
+
+
+def test_tracking_uses_the_same_joints_in_every_episode(tmp_path):
+    """ALOHA sim: the gripper passed the units test in some episodes only, causing false alarms."""
+    eps = []
+    for i in range(12):
+        act, ts, succ = smooth_episode(seed=i)
+        grip_cmd = (np.sin(np.linspace(0, 6 + i, len(act))) > 0).astype(np.float32)
+        act3 = np.column_stack([act, grip_cmd])
+        state = lagged(act3).copy()
+        # gripper reading: same units as the command in a few episodes, scaled in most
+        state[:, 2] = state[:, 2] * (1.0 if i < 3 else 60.0)
+        eps.append((act3, ts, succ, state))
+    write_dataset(str(tmp_path), eps)
+    out = run_checker(str(tmp_path))
+    assert len({r["tracking_dims"] for r in out.values()}) == 1
+    assert all(r["verdict"] == "keep" for r in out.values()), {k: r["flags"] for k, r in out.items()}
