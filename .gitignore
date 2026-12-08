@@ -1,0 +1,13 @@
+# recorded datasets and generated reports (large, reproducible)
+dataset/
+e2/
+*.mp4
+*.parquet
+quality_report.html
+quality_scores.csv
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

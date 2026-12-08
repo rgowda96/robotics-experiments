@@ -1,0 +1,6 @@
+set,success,ci,n
+good only (clean),29,21-39,100
+good+hesitant,18,12-27,100
+good+jittery,30,22-40,100
+good+laggy,33,25-43,100
+good+lost,15,9-23,100

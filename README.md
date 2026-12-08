@@ -1,2 +1,85 @@
 # robot-data-quality
+
 Find the robot demonstrations that make your robot worse, before you train on them.
+
+`quality_check.py` scores every episode in a [LeRobot](https://github.com/huggingface/lerobot)-format dataset and gives it a verdict, **keep / review / reject**, with the reasons. It also says what to trim. In a controlled experiment, training on the filtered data raised robot task success from **20% to 35%** while using 37% fewer demos.
+
+![Filtering bad demos raised robot success from 20% to 35%](results/e2_filtering_result.svg)
+
+## Quick start
+
+```bash
+pip install -r requirements.txt
+
+# check any LeRobot-format dataset
+python quality_check.py path/to/dataset --report report.html
+
+# or download a public one first
+pip install huggingface_hub
+huggingface-cli download lerobot/pusht --repo-type dataset --local-dir pusht
+python quality_check.py pusht --report pusht_report.html
+```
+
+Open the `.html` report in a browser: worst episodes first, each with its action trace and reasons. Scores are also saved to `quality_scores.csv`.
+
+## What it checks
+
+| Check | Catches | Verdict |
+|---|---|---|
+| Outcome | Episodes where the task failed (needs `next.success`) | reject |
+| Frame drops | Gaps in timestamps: the logger lost data | review above 2%, reject above 10% |
+| Shaky actions | High-frequency jitter in the commands while the task is in progress | review |
+| Idle time | Long pauses before the task is done | review |
+| Length | Active time far longer than the rest of the dataset | review |
+| Dead time | Recording that continues after success | a "trim" fix, not a flag |
+
+Limits for shakiness, idle time and length come from each dataset's own median and spread, so it works on any robot without tuning.
+
+The dataset needs `meta/info.json` and `data/**/*.parquet` with `episode_index` and `action` columns. One file per episode and many episodes per file both work.
+
+## Experiment E2: does filtering help?
+
+150 simulated PushT demos: 100 from good operators, 50 from jittery, hesitant, lost or laggy ones. The same behaviour-cloning policy with action chunking was trained 3 times on each dataset and tested on 50 starting positions it never saw.
+
+| Training data | Demos | Success (150 trials) | 95% range |
+|---|---|---|---|
+| Mixed (as received) | 150 | 20% | 14 to 27% |
+| Filtered (after the checker) | 94 | 35% | 28 to 43% |
+| Clean (good operators only) | 100 | 31% | 24 to 39% |
+
+Filtered vs mixed: p = 0.004. Adding one bad type at a time showed **hesitant (18%) and lost (15%) demos hurt; jittery (30%) and laggy (33%) did no measurable harm** to this policy (good-only baseline 29%, 100 trials each). Raw trials and summaries are in [`results/`](results/).
+
+Reproduce (about 20 minutes on a laptop CPU, needs `pip install torch`):
+
+```bash
+python record_demos.py e2/mixed --good 100 --jittery 15 --hesitant 15 --lost 10 --laggy 10 --seed-offset 2000 --no-video
+python quality_check.py e2/mixed --report e2/mixed_report.html --csv e2/mixed_scores.csv
+python make_splits.py e2/mixed e2/mixed_scores.csv e2/splits.json
+python e2_train_eval.py e2/mixed e2/splits.json --seeds 3 --episodes 50
+```
+
+## Files
+
+| File | What it does |
+|---|---|
+| `quality_check.py` | The checker: per-episode scores, verdicts, HTML report |
+| `record_demos.py` | Records simulated demos from five operator styles, with hidden ground truth |
+| `make_splits.py` | Builds the clean / mixed / filtered training sets |
+| `e2_train_eval.py` | Trains and tests policies on each training set |
+| `tests/` | Planted-problem tests for every check, plus simulator and training smoke tests |
+
+Run the tests with `pytest`. They also run on every push via GitHub Actions.
+
+## Known limitations
+
+- Only tested on simulated data so far; real-robot data is next.
+- The shakiness measure can mistake very fast, curvy motion for shake.
+- It flags jittery demos that E2 showed are harmless for this policy, so it currently throws away some useful data. What counts as harmful depends on the model; measuring each demo's real effect on the robot (influence-based curation, e.g. [CUPID](https://arxiv.org/abs/2506.19121)) is the next step.
+- Datasets without a `next.success` column can't be checked for outcome.
+
+## Roadmap
+
+1. Run on real public LeRobot datasets and on our own SO-101 recordings.
+2. Add checks: frozen camera, gripper events with no effect, joint limits.
+3. A `--export` option that writes a trimmed, filtered copy of the dataset.
+4. Influence-based scoring that measures each demo's effect on the trained policy.

@@ -1,0 +1,14 @@
+# Quality checker
+numpy>=2.0
+pandas>=2.2
+pyarrow>=15
+opencv-python-headless>=4.9
+
+# Simulator demos (record_demos.py)
+gym-pusht>=0.1.5
+
+# Tests
+pytest>=8
+
+# Policy experiments (e2_train_eval.py) - optional, large download
+# torch>=2.4
