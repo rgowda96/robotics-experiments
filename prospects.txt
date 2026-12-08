@@ -1,0 +1,20 @@
+# Free audits: public datasets from teams that might buy a data audit
+LingYu-Robotics/lingyu-realworld-robotics-dataset
+groundedsi/RoboCap-10k
+TacVerse/TacVerse
+configinc/HABIT
+allenai/MolmoAct2-BimanualYAM-Dataset
+allenai/toyblocks-data
+BitRobot/HIW-500-LeRobot
+Crobotia/iUMI
+LeCAR-Lab/Wanda
+se3labs/real-robodojo-teleop-500
+SpaceVision-AI/ARCADE-Checkout-G1
+SpaceVision-AI/ARCADE-Checkout-FFW-SH5
+RoboCOIN/Galbot_G1_use_dryer
+RoboCOIN/Unitree_G1edu_u3_place_bread_1
+truetracedata/factory-stereo-egocentric
+EgoSteer/EgoSteer-RealWorld
+flex-pi/self_repair_gripper_dagger
+declare-lab/RoboQuest
+lerobot/svla_so101_pickplace

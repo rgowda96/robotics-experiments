@@ -16,10 +16,21 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import quality_check as qc  # noqa: E402
 
 
-def check_one(repo_id, out_dir, cache):
+def table_size_gb(repo_id):
+    """Size of the dataset's data/ tables on the Hub, without downloading them."""
+    from huggingface_hub import HfApi
+    info = HfApi().dataset_info(repo_id, files_metadata=True)
+    return sum((s.size or 0) for s in info.siblings if s.rfilename.startswith("data/")) / 1e9
+
+
+def check_one(repo_id, out_dir, cache, max_gb=None):
     from huggingface_hub import snapshot_download
     name = repo_id.split("/")[-1]
     t0 = time.time()
+    if max_gb:
+        gb = table_size_gb(repo_id)
+        if gb > max_gb:
+            raise RuntimeError(f"tables are {gb:.1f} GB, over the {max_gb} GB limit; skipped")
     local = snapshot_download(repo_id=repo_id, repo_type="dataset", local_dir=os.path.join(cache, name),
                               allow_patterns=["meta/*", "meta/**", "data/*", "data/**"])
     info, df, rows, limits = qc.analyze(local)
@@ -62,6 +73,7 @@ def main():
     ap.add_argument("--datasets", default="datasets.txt")
     ap.add_argument("--out", default="results/real")
     ap.add_argument("--keep-downloads", action="store_true")
+    ap.add_argument("--max-gb", type=float, help="skip datasets whose tables are bigger than this")
     args = ap.parse_args()
     ids = [l.split("#")[0].strip() for l in open(args.datasets)]
     ids = [i for i in ids if i]
@@ -71,9 +83,9 @@ def main():
     for repo_id in ids:
         print(f"== {repo_id}", flush=True)
         try:
-            s = check_one(repo_id, args.out, cache)
+            s = check_one(repo_id, args.out, cache, args.max_gb)
             print(f"   {s['episodes']} episodes, verdicts {s['verdicts']}, flags {s['flag_counts']}", flush=True)
-        except Exception as e:  # keep going: one bad dataset shouldn't stop the run
+        except (Exception, SystemExit) as e:  # keep going: one bad dataset shouldn't stop the run
             traceback.print_exc()
             s = {"dataset": repo_id, "error": f"{type(e).__name__}: {e}"}
         results.append(s)
