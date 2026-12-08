@@ -13,11 +13,12 @@
   },
   "flag_counts": {},
   "episodes_needing_trim": 0,
+  "warnings": [],
   "limits": {
     "jitter_limit": 0.972,
     "idle_limit_s": 1.0,
-    "tracking_limit": 67.642
+    "tracking_limit": 85.931
   },
-  "seconds": 1.5,
+  "seconds": 1.1,
   "codebase_version": "v3.0"
 }

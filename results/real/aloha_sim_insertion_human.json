@@ -7,17 +7,20 @@
   "action_dims": 14,
   "has_success_labels": false,
   "verdicts": {
-    "keep": 50,
-    "review": 0,
+    "keep": 47,
+    "review": 3,
     "reject": 0
   },
-  "flag_counts": {},
+  "flag_counts": {
+    "robot not following commands": 3
+  },
   "episodes_needing_trim": 0,
+  "warnings": [],
   "limits": {
     "jitter_limit": 0.611,
     "idle_limit_s": 1.0,
-    "tracking_limit": 83.807
+    "tracking_limit": 5.0
   },
-  "seconds": 1.5,
+  "seconds": 1.1,
   "codebase_version": "v3.0"
 }

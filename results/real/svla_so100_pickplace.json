@@ -15,11 +15,12 @@
     "unusually long": 1
   },
   "episodes_needing_trim": 0,
+  "warnings": [],
   "limits": {
     "jitter_limit": 0.736,
     "idle_limit_s": 3.192,
     "tracking_limit": 5.0
   },
-  "seconds": 1.6,
+  "seconds": 2.0,
   "codebase_version": "v3.0"
 }

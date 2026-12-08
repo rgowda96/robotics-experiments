@@ -8,19 +8,22 @@
   "has_success_labels": false,
   "verdicts": {
     "keep": 48,
-    "review": 8,
-    "reject": 0
+    "review": 3,
+    "reject": 5
   },
   "flag_counts": {
-    "idle": 5,
-    "unusually short": 4
+    "idle": 3,
+    "aborted recording": 3,
+    "mostly idle": 2,
+    "unusually short": 1
   },
   "episodes_needing_trim": 0,
+  "warnings": [],
   "limits": {
     "jitter_limit": 0.752,
     "idle_limit_s": 2.455,
     "tracking_limit": 5.0
   },
-  "seconds": 1.5,
+  "seconds": 1.2,
   "codebase_version": "v3.0"
 }
