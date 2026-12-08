@@ -31,6 +31,20 @@ python quality_check.py path/to/dataset --export path/to/clean --json summary.js
 
 `real_data_check.py` downloads public LeRobot datasets (tables only, no videos), checks each one, and writes a comparison to [`results/real/SUMMARY.md`](results/real/SUMMARY.md). A GitHub Actions job reruns it whenever the checker or [`datasets.txt`](datasets.txt) changes, so every improvement is tested on real SO-100 and ALOHA data, not just simulation.
 
+**Latest run** (7 datasets, 514 episodes):
+
+| Dataset | Episodes | Keep | Review | Reject | What it found |
+|---|---|---|---|---|---|
+| svla_so100_stacking (real SO-100) | 56 | 48 | 3 | 5 | 3 aborted recordings (1 to 28 frames), 2 episodes idle the whole time |
+| svla_so100_sorting (real SO-100) | 52 | 49 | 1 | 2 | 1 aborted recording, 1 episode idle 10 of 11 seconds |
+| svla_so100_pickplace (real SO-100) | 50 | 49 | 1 | 0 | 1 unusually long episode |
+| aloha_static_coffee (real ALOHA) | 50 | 50 | 0 | 0 | nothing |
+| pusht (sim, human) | 206 | 201 | 5 | 0 | success labels never set (dataset warning); 5 shaky episodes |
+| aloha_sim_insertion_human | 50 | 50 | 0 | 0 | nothing |
+| aloha_sim_transfer_cube_human | 50 | 50 | 0 | 0 | nothing |
+
+The first real run exposed three false alarms or misses, now fixed and covered by tests: a success column that is never true rejected all 206 PushT demos; joints in different units (the ALOHA gripper) broke the tracking check; and aborted or all-idle SO-100 recordings were only marked "review". The verdicts above still need checking against the videos.
+
 ## What it checks
 
 | Check | Catches | Verdict |
@@ -86,7 +100,9 @@ Run the tests with `pytest`. They also run on every push via GitHub Actions.
 
 - The shakiness measure can mistake very fast, curvy motion for shake.
 - It flags jittery demos that E2 showed are harmless for this policy, so it currently throws away some useful data. What counts as harmful depends on the model; measuring each demo's real effect on the robot (influence-based curation, e.g. [CUPID](https://arxiv.org/abs/2506.19121)) is the next step.
-- Datasets without a `next.success` column can't be checked for outcome.
+- Datasets without a usable `next.success` column can't be checked for outcome (true of all 7 public datasets tested).
+- The tracking check can't separate joints that share units but not scale: on `aloha_sim_transfer_cube_human` it includes the gripper, so every episode reads about 34% and the check has no power there.
+- Verdicts on real data are not yet confirmed by watching the episode videos.
 
 ## Roadmap
 
