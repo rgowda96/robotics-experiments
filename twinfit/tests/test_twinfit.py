@@ -60,3 +60,21 @@ def test_fit_generalises_and_exports(ds, tmp_path):
     ref = tw.replay(a, s, ds.fps, ds.units, p)
     # helper reproduces the fitted replay (tiny XML round-off can be amplified by stick-slip friction)
     assert np.abs(sim - ref).mean() < 0.05 and np.abs(sim - ref).max() < 2.0
+
+
+def test_studio_forks_start_from_reality(ds, tmp_path):
+    import json
+    from twinfit.studio import build
+    tw = Twin()
+    p = fit(tw, ds, [0, 1, 2], sweeps=1, log=lambda *_: None)
+    from twinfit import write_model
+    write_model(p, tmp_path, copy_meshes=False)
+    path = build(SAMPLE, os.path.join(tmp_path, "twinfit_params.json"), os.path.join(tmp_path, "studio"),
+                 episodes=[4], max_episodes=6)
+    data = json.load(open(os.path.join(os.path.dirname(path), "data.json")))
+    ep = data["episodes"][0]
+    asis = ep["forks"]["0:asis"]
+    assert np.allclose(asis["q"][0], ep["real_q"][0], atol=1e-2)       # forks start at the real state
+    fast = np.array(ep["forks"]["0:fast"]["q"]); real = np.array(ep["real_q"][:len(fast)])
+    assert np.abs(fast - real).mean() > np.abs(np.array(asis["q"]) - real[:len(asis["q"])]).mean()
+    assert len(data["trust"]) == data["horizon"] + 1 and os.path.exists(path)

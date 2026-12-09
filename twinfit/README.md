@@ -42,6 +42,23 @@ What it found about this arm:
 
 See [`examples/so101_pickplace/report.html`](examples/so101_pickplace/report.html) for the full report.
 
+## TwinFit Studio: fork reality
+
+Reality gives you one timeline. Because the calibrated twin stays locked to the real arm (on held-out episodes, started from any real moment, it stays within about 0.43 units of the real arm for the next 3 seconds, with no drift), you can take any real moment and branch it:
+
+- **As recorded**: replay the real commands from that moment (the trust check)
+- **1.5x faster**, **+300 g payload**, **worn servos** (60 ms more lag, 40% softer), **calibration fixed**, **weak power supply**, **shoulder bump**
+
+Each fork starts from the real recorded state and is driven by the real recorded commands, modified by the what-if. The Studio also shows what the real arm never recorded: estimated torque in every joint as a percentage of its limit.
+
+```bash
+twinfit lerobot/svla_so101_pickplace --out my_twin/
+twinfit-studio lerobot/svla_so101_pickplace --params my_twin/twinfit_params.json --out studio/
+cd studio && python -m http.server     # open http://localhost:8000
+```
+
+What it showed on the real sample: a 300 g payload barely moves the arm's path (position servos hold it) but lifts shoulder torque from about 62% to 70% of its limit on average; worn servos move the arm 1.3 units away from reality; fixing the elbow calibration changes its path by about 0.9 units.
+
 ## Using the calibrated twin
 
 ```python
@@ -74,7 +91,7 @@ Training a policy in the calibrated twin means it learns against the delay and s
 ## Tests
 
 ```bash
-cd twinfit && pytest tests        # runs the fit on the real sample data, ~45 s
+cd twinfit && pytest tests        # runs the fit and the studio on the real sample data, ~80 s
 ```
 
 The bundled SO-101 model and meshes are from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) (Apache-2.0); see `twinfit/model/LICENSE`.

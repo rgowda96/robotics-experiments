@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>TwinFit Studio</title>
+<meta name="claude:search" content="TwinFit Studio, an app for forking a real robot recording. Pick any moment of a recorded SO-101 arm episode, choose a what-if such as faster motion, a heavier payload, worn servos or fixed calibration, and watch the calibrated twin play out the alternative next to a ghost of the real arm, with joint torque X-ray and an honest trust band. Like a time-travel debugger or a what-if simulator for robot arms.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* VOICE work tool for robotics engineers
+   IDEA a time-travel debugger for a real robot: scrub the real recording, fork at any moment
+   PICTURE the 3D arm (fork) over a grey ghost of the real arm, timeline with fork marks beneath
+   COLOUR white, near-black ink, SO-101 yellow for the arm, blue = fork, grey = reality
+   TYPE system UI stack, tabular figures for numbers
+   LAYOUT laptop: 3D + timeline left (2/3), what-ifs, X-ray and divergence right. phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121212);--ink:light-dark(#141414,#ededed);--mute:light-dark(#646464,#a3a3a3);--line:light-dark(#e6e6e6,#2c2c2c);--panel:light-dark(#fafafa,#1a1a1a);--fork:light-dark(#1f6feb,#5ea1ff);--real:light-dark(#8c8c8c,#9a9a9a);--hot:light-dark(#d1242f,#ff6b6b);--band:light-dark(#dfe9f7,#1f2b3d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.wrap{max-width:1360px;margin:0 auto;padding:18px max(3vw,16px,env(safe-area-inset-left,0px)) 28px}
+header{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
+h1{font-size:clamp(24px,3vw,34px);line-height:1.1;letter-spacing:-.02em;margin:0}
+.sub{color:var(--mute);margin:4px 0 0;max-width:70ch}
+.kpis{display:flex;gap:22px;flex-wrap:wrap}.kpis div{white-space:nowrap}.kpis b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.kpis span{font-size:13px;color:var(--mute)}
+.app{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:16px}
+.stage{position:relative;height:clamp(320px,56vh,600px);border:1px solid var(--line);border-radius:12px;overflow:hidden;background:light-dark(#f4f3f0,#1b1b1b);touch-action:none}
+.stage canvas{width:100%;height:100%;display:block}
+.legend{position:absolute;left:12px;top:10px;display:flex;gap:12px;font-size:13px;background:light-dark(#ffffffd9,#121212d9);padding:6px 10px;border-radius:8px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.status{position:absolute;right:12px;top:10px;font-size:13px;font-weight:600;padding:6px 10px;border-radius:8px;background:light-dark(#ffffffd9,#121212d9)}
+.status.fork{color:var(--fork)}
+.timeline{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel)}
+.trow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+select,button{font:600 14px system-ui,sans-serif;min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;cursor:pointer}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,select:focus-visible,.chip:focus-visible{outline:3px solid var(--fork);outline-offset:2px}
+.time{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px;margin-left:auto}
+.track{position:relative;height:46px;margin-top:10px;cursor:pointer}
+.track .bar{position:absolute;left:0;right:0;top:20px;height:6px;border-radius:3px;background:var(--line)}
+.track .win{position:absolute;top:16px;height:14px;border-radius:4px;background:color-mix(in srgb,var(--fork) 28%,transparent)}
+.track .mark{position:absolute;top:12px;width:2px;height:22px;background:color-mix(in srgb,var(--mute) 45%,transparent)}
+.track .mark.on{background:var(--fork);width:3px}
+.track .head{position:absolute;top:8px;width:4px;height:30px;border-radius:2px;background:var(--ink);transform:translateX(-2px)}
+.hint{font-size:13px;color:var(--mute);margin-top:4px}
+.side{display:flex;flex-direction:column;gap:14px}
+.card{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--panel)}
+.card h2{font-size:15px;margin:0 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:7px 12px;font:600 13px system-ui,sans-serif;cursor:pointer;min-height:36px}
+.chip.on{background:var(--fork);color:#fff;border-color:var(--fork)}
+.desc{font-size:13px;color:var(--mute);margin:8px 0 0}
+.xr{display:grid;grid-template-columns:92px minmax(0,1fr) 46px;gap:6px 10px;align-items:center;font-size:13px}
+.xr .b{height:10px;border-radius:5px;background:var(--line);position:relative;overflow:hidden}
+.xr .b i{position:absolute;left:0;top:0;bottom:0;background:var(--fork);border-radius:5px}
+.xr .b i.hot{background:var(--hot)}
+.xr .v{text-align:right;font-variant-numeric:tabular-nums}
+.divs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.divs figure{margin:0}.divs figcaption{font-size:12px;color:var(--mute)}
+.divs svg{width:100%;height:64px;display:block}
+.verdict{font-size:14px;margin:8px 0 0}
+.trust{font-size:13px;color:var(--mute);margin:8px 0 0}
+.load{position:absolute;inset:0;display:grid;place-items:center;font-size:14px;color:var(--mute)}
+@media(max-width:920px){.app{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<div class="wrap">
+<header>
+  <div><h1>TwinFit Studio</h1>
+  <p class="sub" id="sub">Fork reality: pick any moment of a real recording and see what would have happened if something were different.</p></div>
+  <div class="kpis" id="kpis"></div>
+</header>
+<div class="app">
+  <div>
+    <div class="stage" id="stage">
+      <div class="legend"><span><i style="background:#f2c230"></i>Twin (fork)</span><span><i style="background:#9a9a9a;opacity:.6"></i>Real arm, recorded</span></div>
+      <div class="status" id="status">Real recording</div>
+      <div class="load" id="load">Loading recordings…</div>
+    </div>
+    <div class="timeline">
+      <div class="trow">
+        <select id="ep" aria-label="Episode"></select>
+        <button class="primary" id="play">Play fork</button>
+        <button id="pause">Pause</button>
+        <span class="time" id="time">0.0 s</span>
+      </div>
+      <div class="track" id="track" role="slider" aria-label="Fork moment" tabindex="0"><div class="bar"></div></div>
+      <div class="hint">Tap the timeline to choose the fork moment (ticks every 0.5 s). The fork plays for 3 s from there; before it, the twin replays reality.</div>
+    </div>
+  </div>
+  <div class="side">
+    <div class="card"><h2>What if…</h2><div class="chips" id="chips"></div><p class="desc" id="desc"></p></div>
+    <div class="card"><h2>X-ray: joint torque, % of limit</h2><div class="xr" id="xr"></div>
+      <p class="desc">Estimated by the twin. The real arm never recorded this.</p></div>
+    <div class="card"><h2>Fork vs reality, next 3 s</h2><div class="divs" id="divs"></div>
+      <p class="verdict" id="verdict"></p><p class="trust" id="trust"></p></div>
+  </div>
+</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const NAMES = {shoulder_pan:"Shoulder pan", shoulder_lift:"Shoulder lift", elbow_flex:"Elbow", wrist_flex:"Wrist flex", wrist_roll:"Wrist roll"};
+let D, E, t0 = 30, wi = "asis", t = 0, playing = false, last = 0;
+
+// ---------- 3D
+const stage = $("stage");
+const renderer = new THREE.WebGLRenderer({antialias: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true;
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light' ? 0x1b1b1b : 0xf4f3f0);
+const cam = new THREE.PerspectiveCamera(36, 1, 0.01, 10);
+const ctl = new THREE.OrbitControls(cam, renderer.domElement); ctl.enableDamping = true; ctl.minDistance = 0.25; ctl.maxDistance = 2.5;
+cam.position.set(0.55, 0.42, 0.55); ctl.target.set(0.08, 0.12, 0); ctl.update();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a857c, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.6); sun.position.set(0.6, 1.2, 0.8); sun.castShadow = true;
+Object.assign(sun.shadow.camera, {left:-.6, right:.6, top:.6, bottom:-.6}); sun.shadow.mapSize.set(1024, 1024); scene.add(sun);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(0.7, 48), new THREE.MeshLambertMaterial({color: 0xe7e3dc}));
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+const grid = new THREE.GridHelper(1.2, 24, 0xc9c3b8, 0xd8d3ca); grid.position.y = 0.0005; scene.add(grid);
+function size(){ const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+const ro = new ResizeObserver(size); ro.observe(stage); size();
+const v3 = p => new THREE.Vector3(p[0], p[2], -p[1]);            // MuJoCo z-up -> three y-up
+const RADII = [0.03, 0.026, 0.022, 0.02, 0.018, 0.015];
+function makeArm(color, opacity){
+  const mat = new THREE.MeshLambertMaterial({color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1});
+  const links = RADII.map(r => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 18), mat); m.castShadow = opacity >= 1; scene.add(m); return m; });
+  const joints = RADII.concat([0.012]).map(r => { const m = new THREE.Mesh(new THREE.SphereGeometry(r * 1.25, 18, 12), opacity >= 1 ? new THREE.MeshLambertMaterial({color: 0x222222}) : mat); m.castShadow = opacity >= 1; scene.add(m); return m; });
+  return {links, joints};
+}
+const twinArm = makeArm(0xf2c230, 1), ghostArm = makeArm(0x8f8f8f, 0.35);
+const up = new THREE.Vector3(0, 1, 0);
+function pose(arm, pts){
+  const P = pts.map(v3);
+  P.forEach((p, i) => arm.joints[i].position.copy(p));
+  for (let i = 0; i < arm.links.length; i++) {
+    const a = P[i], b = P[i + 1], m = arm.links[i], dir = b.clone().sub(a), len = Math.max(dir.length(), 1e-4);
+    m.position.copy(a).add(b).multiplyScalar(0.5); m.scale.set(1, len, 1);
+    m.quaternion.setFromUnitVectors(up, dir.normalize());
+  }
+}
+
+// ---------- state
+const fork = () => E.forks[t0 + ":" + wi];
+const startT = () => Math.max(0, t0 - Math.round(D.fps));            // 1 s of reality before the fork
+const endT = () => Math.min(E.frames - 1, t0 + D.horizon);
+function frame(){
+  const f = Math.round(t);
+  pose(ghostArm, E.real_p[Math.min(f, E.frames - 1)]);
+  const inFork = f >= t0 && f - t0 < fork().p.length;
+  pose(twinArm, inFork ? fork().p[f - t0] : E.real_p[f]);
+  const tq = inFork ? fork().tq[f - t0] : E.real_tq[Math.min(f, E.real_tq.length - 1)];
+  $("status").textContent = inFork ? `Fork: ${D.whatifs.find(w => w.key === wi).label}, +${((f - t0) / D.fps).toFixed(1)} s` : "Real recording (twin replay)";
+  $("status").className = "status" + (inFork ? " fork" : "");
+  $("time").textContent = (f / D.fps).toFixed(1) + " s / " + ((E.frames - 1) / D.fps).toFixed(1) + " s";
+  $("xr").innerHTML = D.joints.map((j, i) => { const v = Math.min(1, tq[i]); return `<span>${NAMES[j]}</span><span class="b"><i class="${v > 0.9 ? "hot" : ""}" style="width:${(100 * v).toFixed(0)}%"></i></span><span class="v">${(100 * v).toFixed(0)}%</span>`; }).join("");
+  const head = $("track").querySelector(".head"); if (head) head.style.left = (100 * f / (E.frames - 1)) + "%";
+}
+function loop(now){
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (playing && D) { t += dt * D.fps; if (t >= endT()) { t = endT(); playing = false; } frame(); }
+  ctl.update(); renderer.render(scene, cam); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// ---------- UI
+function track(){
+  const tr = $("track"); let h = '<div class="bar"></div>';
+  for (let k = 0; k < E.frames - 15; k += D.fork_every) h += `<div class="mark${k === t0 ? " on" : ""}" style="left:${100 * k / (E.frames - 1)}%"></div>`;
+  h += `<div class="win" style="left:${100 * t0 / (E.frames - 1)}%;width:${100 * (endT() - t0) / (E.frames - 1)}%"></div><div class="head"></div>`;
+  tr.innerHTML = h;
+}
+function spark(real, fk, band){
+  const W = 200, H = 64, n = fk.length, all = real.concat(fk);
+  let lo = Math.min(...all) - Math.max(...band), hi = Math.max(...all) + Math.max(...band);
+  if (hi - lo < 4) { const c = (hi + lo) / 2; lo = c - 2; hi = c + 2; }
+  const X = i => 2 + (W - 4) * i / Math.max(1, n - 1), Y = v => 4 + (H - 8) * (1 - (v - lo) / (hi - lo));
+  const up = real.map((v, i) => `${X(i).toFixed(1)},${Y(v + band[i]).toFixed(1)}`), dn = real.map((v, i) => `${X(i).toFixed(1)},${Y(v - band[i]).toFixed(1)}`).reverse();
+  const line = a => a.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polygon points="${up.concat(dn).join(" ")}" fill="var(--band)"/><polyline points="${line(real)}" fill="none" stroke="var(--real)" stroke-width="1.5" stroke-dasharray="3 2"/><polyline points="${line(fk)}" fill="none" stroke="var(--fork)" stroke-width="2"/></svg>`;
+}
+function analysis(){
+  const fk = fork(), n = fk.q.length, real = E.real_q.slice(t0, t0 + n), band = D.trust.slice(0, n);
+  $("divs").innerHTML = D.joints.map((j, i) => `<figure><figcaption>${NAMES[j]}</figcaption>${spark(real.map(r => r[i]), fk.q.map(r => r[i]), band)}</figure>`).join("");
+  const dev = fk.q.map((r, k) => r.reduce((s, v, i) => s + Math.abs(v - real[k][i]), 0) / r.length);
+  const meanDev = dev.reduce((a, b) => a + b, 0) / n, tr = band.reduce((a, b) => a + b, 0) / n;
+  const peak = Math.max(...fk.tq.flat()), base = Math.max(...E.forks[t0 + ":asis"].tq.flat());
+  let v;
+  if (wi === "asis") v = `Replaying the real commands from this moment, the twin stays ${meanDev.toFixed(2)} units from the real arm on average.`;
+  else if (meanDev > 3 * tr) v = `This what-if changes the motion: ${meanDev.toFixed(1)} units from reality on average, well outside the twin's ${tr.toFixed(2)}-unit trust band.`;
+  else v = `The arm's path barely changes (${meanDev.toFixed(2)} units from reality), but peak torque goes from ${(100 * base).toFixed(0)}% to ${(100 * peak).toFixed(0)}% of the limit.`;
+  $("verdict").textContent = v;
+  $("trust").textContent = `Trust band (shaded): on episodes the calibration never saw, the twin started from a real moment stays within ${tr.toFixed(2)} units of the real arm over these 3 s.` + (wi === "payload" || wi === "fast" ? " This what-if goes beyond the recorded data, so treat it as an estimate." : "");
+}
+function chips(){
+  $("chips").innerHTML = D.whatifs.map(w => `<button class="chip${w.key === wi ? " on" : ""}" data-k="${esc(w.key)}">${esc(w.label)}</button>`).join("");
+  $("desc").textContent = D.whatifs.find(w => w.key === wi).desc;
+}
+function select(play){
+  track(); chips(); analysis(); t = startT(); frame();
+  if (play) { playing = true; }
+}
+$("chips").onclick = ev => { const b = ev.target.closest(".chip"); if (!b) return; wi = b.dataset.k; select(true); };
+$("track").onclick = ev => {
+  const r = $("track").getBoundingClientRect(), f = (ev.clientX - r.left) / r.width * (E.frames - 1);
+  const k = Math.max(0, Math.min(E.frames - 16, Math.round(f / D.fork_every) * D.fork_every));
+  t0 = k - (k % D.fork_every); select(true);
+};
+$("track").onkeydown = ev => { if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") { ev.preventDefault(); t0 = Math.max(0, Math.min(E.frames - 16, t0 + (ev.key === "ArrowRight" ? 1 : -1) * D.fork_every)); select(false); } };
+$("play").onclick = () => { t = startT(); playing = true; };
+$("pause").onclick = () => { playing = !playing; $("pause").textContent = playing ? "Pause" : "Resume"; };
+$("ep").onchange = ev => { E = D.episodes[+ev.target.value]; t0 = Math.min(t0, E.frames - 16); select(true); };
+
+async function load(){
+  try {
+    const res = await fetch("data.json"); const reader = res.body.getReader(); const chunks = []; let got = 0;
+    for (;;) { const {done, value} = await reader.read(); if (done) break; chunks.push(value); got += value.length; $("load").textContent = `Loading recordings… ${(got / 1e6).toFixed(1)} MB`; }
+    const buf = new Uint8Array(got); let o = 0; for (const c of chunks) { buf.set(c, o); o += c.length; }
+    D = JSON.parse(new TextDecoder().decode(buf));
+  } catch (e) { $("load").textContent = "Could not load data.json. Serve this folder over HTTP (python -m http.server)."; return; }
+  $("load").remove();
+  E = D.episodes[0];
+  $("ep").innerHTML = D.episodes.map((e, i) => `<option value="${i}">Held-out episode ${e.index} (${((e.frames - 1) / D.fps).toFixed(1)} s)</option>`).join("");
+  const S = D.summary || {}, sv = o => Object.values(o || {}), mean = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  $("kpis").innerHTML = [
+    S.reduction_pct != null ? `<div><b>${esc(S.reduction_pct)}%</b><span>closer to the real arm than stock MuJoCo</span></div>` : "",
+    `<div><b>${(1000 * D.params.delay_s).toFixed(0)} ms</b><span>command delay found</span></div>`,
+    S.heldout_error_calibrated ? `<div><b>${mean(sv(S.heldout_error_calibrated)).toFixed(2)}</b><span>held-out error, units</span></div>` : ""].join("");
+  $("sub").textContent = `Fork reality: pick any moment of a real recording (${D.dataset.split("/").slice(-2).join("/")}) and see what would have happened if something were different.`;
+  t0 = 2 * D.fork_every * 2; select(true);
+}
+load();
+}
+</script>
+</body></html>

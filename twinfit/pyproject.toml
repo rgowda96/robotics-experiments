@@ -16,9 +16,10 @@ test = ["pytest>=8"]
 
 [project.scripts]
 twinfit = "twinfit.cli:main"
+twinfit-studio = "twinfit.studio:main"
 
 [tool.setuptools]
 packages = ["twinfit"]
 
 [tool.setuptools.package-data]
-twinfit = ["model/*.xml", "model/LICENSE", "model/README.md", "model/assets/*.stl"]
+twinfit = ["studio.html", "model/*.xml", "model/LICENSE", "model/README.md", "model/assets/*.stl"]
