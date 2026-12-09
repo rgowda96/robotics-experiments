@@ -1,0 +1,38 @@
+name: twinproof
+
+# Tests the TwinProof prototype and runs its quick end-to-end demo.
+on:
+  push:
+    paths:
+      - twinproof/**
+      - .github/workflows/twinproof.yml
+  pull_request:
+    paths:
+      - twinproof/**
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: twinproof
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Unit tests
+        run: pytest -v tests
+      - name: Quick end-to-end demo
+        run: python run_demo.py --quick
+      - uses: actions/upload-artifact@v4
+        with:
+          name: twinproof-quick-results
+          path: |
+            twinproof/results/*.md
+            twinproof/results/*.json
+            twinproof/results/*.png

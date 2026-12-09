@@ -11,3 +11,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+twinproof/results/*.npz
+MUJOCO_LOG.TXT
