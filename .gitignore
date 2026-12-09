@@ -13,3 +13,4 @@ __pycache__/
 .venv/
 twinproof/results/*.npz
 MUJOCO_LOG.TXT
+twinproof/results_humanoid/*.npz

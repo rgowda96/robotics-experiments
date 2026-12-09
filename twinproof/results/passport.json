@@ -1,13 +1,13 @@
 {
   "robot_policy": "box pusher, checkpoint policy() in sim.py",
   "site": "simulated warehouse aisle (hidden truth in core.REAL_SITE)",
-  "claim": "Real success rate is at least 64.7% with 95% confidence (point estimate 71.7%).",
+  "claim": "Real success rate is at least 58.3% with 95% confidence (point estimate 71.4%).",
   "real_trials_used": 43,
   "breakdown": {
     "installation_probes": 3,
     "certification_trials": 40
   },
-  "same_trials_without_twin_lower_bound": 0.668,
+  "same_trials_without_twin_lower_bound": 0.4828,
   "conditions_of_validity": {
     "box_start_m": [
       0.12,
@@ -28,7 +28,7 @@
     "void_if": "shadow-mode drift alarm fires, or floor surface / robot hardware changes"
   },
   "trust_map": {
-    "cells_trusted": 36,
+    "cells_trusted": 37,
     "cells_total": 54,
     "flagged": [
       {
@@ -49,17 +49,17 @@
       {
         "box_start": 0.12,
         "mass_kg": 0.6,
-        "juror_spread": 0.82
+        "juror_spread": 0.61
       },
       {
         "box_start": 0.156,
         "mass_kg": 0.6,
-        "juror_spread": 0.93
+        "juror_spread": 0.79
       },
       {
         "box_start": 0.192,
         "mass_kg": 0.6,
-        "juror_spread": 0.73
+        "juror_spread": 0.56
       },
       {
         "box_start": 0.228,
@@ -69,17 +69,17 @@
       {
         "box_start": 0.264,
         "mass_kg": 0.6,
-        "juror_spread": 0.6
+        "juror_spread": 0.55
       },
       {
         "box_start": 0.3,
         "mass_kg": 0.6,
-        "juror_spread": 0.79
+        "juror_spread": 0.6
       },
       {
         "box_start": 0.12,
         "mass_kg": 0.8,
-        "juror_spread": 0.38
+        "juror_spread": 0.33
       },
       {
         "box_start": 0.12,
@@ -115,11 +115,6 @@
         "box_start": 0.3,
         "mass_kg": 1.8,
         "juror_spread": 0.94
-      },
-      {
-        "box_start": 0.3,
-        "mass_kg": 2.0,
-        "juror_spread": 0.68
       }
     ]
   },
@@ -132,67 +127,67 @@
       "real_failure_rate": 0.9
     },
     {
-      "box_start": 0.156,
+      "box_start": 0.152,
       "mass_kg": 2.0,
-      "twin_miss_m": 0.212,
-      "trusted": true,
-      "real_failure_rate": 0.7
-    },
-    {
-      "box_start": 0.195,
-      "mass_kg": 2.0,
-      "twin_miss_m": 0.193,
+      "twin_miss_m": 0.224,
       "trusted": true,
       "real_failure_rate": 1.0
     },
     {
-      "box_start": 0.227,
-      "mass_kg": 1.99,
-      "twin_miss_m": 0.166,
+      "box_start": 0.215,
+      "mass_kg": 2.0,
+      "twin_miss_m": 0.169,
       "trusted": true,
       "real_failure_rate": 0.9
     },
     {
-      "box_start": 0.265,
-      "mass_kg": 2.0,
-      "twin_miss_m": 0.133,
+      "box_start": 0.263,
+      "mass_kg": 1.97,
+      "twin_miss_m": 0.132,
       "trusted": true,
-      "real_failure_rate": 1.0
-    },
-    {
-      "box_start": 0.296,
-      "mass_kg": 2.0,
-      "twin_miss_m": 0.119,
-      "trusted": false,
       "real_failure_rate": 0.6
     },
     {
-      "box_start": 0.134,
-      "mass_kg": 1.84,
-      "twin_miss_m": 0.073,
+      "box_start": 0.182,
+      "mass_kg": 1.96,
+      "twin_miss_m": 0.118,
+      "trusted": true,
+      "real_failure_rate": 0.9
+    },
+    {
+      "box_start": 0.3,
+      "mass_kg": 1.91,
+      "twin_miss_m": 0.057,
+      "trusted": true,
+      "real_failure_rate": 0.7
+    },
+    {
+      "box_start": 0.12,
+      "mass_kg": 1.85,
+      "twin_miss_m": 0.045,
       "trusted": false,
       "real_failure_rate": 0.5
     },
     {
-      "box_start": 0.257,
-      "mass_kg": 1.83,
-      "twin_miss_m": 0.056,
-      "trusted": true,
+      "box_start": 0.23,
+      "mass_kg": 1.84,
+      "twin_miss_m": 0.027,
+      "trusted": false,
       "real_failure_rate": 0.5
     },
     {
-      "box_start": 0.209,
-      "mass_kg": 1.84,
-      "twin_miss_m": 0.041,
+      "box_start": 0.151,
+      "mass_kg": 1.73,
+      "twin_miss_m": 0.024,
       "trusted": false,
-      "real_failure_rate": 0.6
+      "real_failure_rate": 0.3
     },
     {
-      "box_start": 0.169,
-      "mass_kg": 1.84,
-      "twin_miss_m": 0.033,
+      "box_start": 0.181,
+      "mass_kg": 1.77,
+      "twin_miss_m": 0.02,
       "trusted": false,
-      "real_failure_rate": 0.6
+      "real_failure_rate": 0.2
     }
   ],
   "installation_probes": [
@@ -219,19 +214,19 @@
     }
   ],
   "validation_against_hidden_truth": {
-    "true_success_rate": 0.7335,
-    "generic_simulator_predicted": 0.92,
+    "true_success_rate": 0.7338,
+    "generic_simulator_predicted": 0.935,
     "bound_holds": true,
     "drift_alarm_day": 23,
     "drift_start_day": 20,
-    "bound_breached_day": 31,
-    "false_alarms_no_drift": "1/20",
+    "bound_breached_day": null,
+    "false_alarms_no_drift": "0/3",
     "real_only_trials_for_same_bound": {
-      "20": 23,
-      "40": 50,
-      "80": 125,
-      "160": 262,
-      "320": 559
+      "20": 25,
+      "40": 59,
+      "80": 126,
+      "160": 280,
+      "320": 604
     }
   }
 }

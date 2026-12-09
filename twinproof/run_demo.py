@@ -23,10 +23,11 @@ from core import (PROBES, RealRobot, ResidualJuror, Twin, choose_probe, clopper_
                   cusum, failure_search, interval, lower_bounds, physics_mean_prediction,
                   physics_p_success, physics_predict, ppi_lower, probe_predictions, real_probe,
                   task_success_per_hypothesis)
-from sim import PHYSICS_A, Scene, Site, policy, sample_conditions, success
+from core import PHYSICS_A, Scene, Site, policy, sample_conditions, success, CFG, SCENE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "results")
+OUT = os.path.join(HERE, "results" if SCENE == "pusher" else "results_humanoid")
+HUM = SCENE == "humanoid"
 BLUE, ORANGE, AQUA, GREY, INK = "#257de0", "#f47230", "#00b894", "#9c9c9c", "#2b2b2b"
 plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False,
                      "axes.edgecolor": GREY, "axes.labelcolor": INK, "xtick.color": INK,
@@ -42,7 +43,10 @@ def main(quick=False):
     os.makedirs(OUT, exist_ok=True)
     rng = np.random.default_rng(7)
     robot = RealRobot(seed=11)
-    n_S, n_pool, n_rep, n_cert = (30, 800, 15, 300) if quick else (60, 4000, 40, 1000)
+    if HUM:   # a humanoid episode costs ~40x a pusher episode, so the run is smaller
+        n_S, n_pool, n_rep, n_cert = (20, 300, 6, 300) if quick else (40, 800, 12, 1000)
+    else:
+        n_S, n_pool, n_rep, n_cert = (30, 800, 15, 300) if quick else (60, 4000, 40, 1000)
 
     # ---------------------------------------------------------------- truth (for checking only)
     log("Ground truth: running the hidden 'real world' on the deployment pool (validation only)")
@@ -50,7 +54,7 @@ def main(quick=False):
     y_pool = success(RealRobot(seed=99).run(pool)).astype(float)
     true_rate = float(y_pool.mean())
     generic = Scene(Site(physics=PHYSICS_A))
-    generic_rate = float(np.mean([success(generic.rollout(x0, m, policy(x0))) for x0, m in pool[:600]]))
+    generic_rate = float(np.mean([success(generic.rollout(x0, m, policy(x0))) for x0, m in pool[:300 if HUM else 600]]))
     log(f"  real success {true_rate:.3f}; developers' generic simulator says {generic_rate:.3f}")
 
     # ---------------------------------------------------------------- 1. capture
@@ -104,8 +108,9 @@ def main(quick=False):
     twin_b = Twin.from_prior("B")
     pred_b = probe_predictions(twin_b, [PROBES[j] for j in used])
     twin_b.update(pred_b, np.array([p["measured_x"] for p in probe_log]))
-    # Existing real logs: all loads, but only from the robot's usual loading spot (box start <= 0.22 m)
-    log_conds = np.column_stack([rng.uniform(0.12, 0.22, 40), rng.uniform(0.4, 2.0, 40)])
+    # Existing real logs: all loads, but only from the robot's usual starting spots (first 55% of starts)
+    x_lo, x_hi = CFG["x0"]
+    log_conds = np.column_stack([rng.uniform(x_lo, x_lo + 0.55 * (x_hi - x_lo), 40), rng.uniform(*CFG["mass"], 40)])
     log_speeds = [policy(x0) + rng.normal(0, 0.06) for x0 in log_conds[:, 0]]
     log_y = RealRobot(seed=21).run(log_conds, log_speeds)      # existing teleop/deployment logs
     idx_top = twin.top()
@@ -113,7 +118,7 @@ def main(quick=False):
     log_phys = w_top @ twin.predict(log_conds, log_speeds, idx=idx_top)
     gp = ResidualJuror(np.column_stack([log_conds, log_speeds]), log_y, log_phys)
 
-    xs, ms = np.linspace(0.12, 0.30, 6), np.linspace(0.4, 2.0, 9)
+    xs, ms = np.linspace(*CFG["x0"], 4 if HUM else 6), np.linspace(*CFG["mass"], 6 if HUM else 9)
     grid = np.array([(x, m) for m in ms for x in xs])
     pA, yA = physics_predict(twin, grid)
     pB, pC = physics_p_success(twin_b, grid), gp.p_success(grid, yA)
@@ -130,7 +135,7 @@ def main(quick=False):
     fails = failure_search(twin, rng, n_start=300 if quick else 600)[:10]
     catalogue = []
     for (x0, m), miss in fails:
-        cell = int(np.argmin((grid[:, 0] - x0) ** 2 / 0.03**2 + (grid[:, 1] - m) ** 2 / 0.2**2))
+        cell = int(np.argmin((grid[:, 0] - x0) ** 2 / CFG['cell'][0]**2 + (grid[:, 1] - m) ** 2 / CFG['cell'][1]**2))
         real_fail = 1 - success(RealRobot(seed=int(1e3 * x0 + m * 7)).run(np.tile([x0, m], (10, 1)))).mean()
         catalogue.append(dict(box_start=round(float(x0), 3), mass_kg=round(float(m), 2),
                               twin_miss_m=round(float(miss), 3), trusted=bool(trusted[cell]),
@@ -171,7 +176,7 @@ def main(quick=False):
 
     # ---------------------------------------------------------------- 6. monitor
     log("6. Monitor: 40 days in shadow mode; the floor gets polished from day 20 (plus a no-drift control)")
-    days, per_day = (30, 10) if quick else (40, 15)
+    days, per_day = (30, 10) if quick else (40, 12 if HUM else 15)
     CAL_DAYS = 10
 
     def hybrid_mean(c):
@@ -188,7 +193,7 @@ def main(quick=False):
             resid.append(mon.run(c) - hybrid_mean(c))
             if measure:
                 chk.friction_scale = scale[d]
-                exp_succ.append(success(chk.run(pool[:400 if quick else 1500])).mean())
+                exp_succ.append(success(chk.run(pool[:(100 if HUM else 400) if quick else (200 if HUM else 1500)])).mean())
         resid = np.array(resid)
         cal = resid[:CAL_DAYS].ravel()              # first days = calibration of the residuals
         lo, hi = np.percentile(cal, [5, 95])        # clip outliers so one odd episode can't alarm
@@ -200,7 +205,7 @@ def main(quick=False):
 
     scale = np.array([1.0 if d < 20 else max(0.65, 1 - 0.025 * (d - 19)) for d in range(days)])
     path, alarm_day, exp_succ = monitor(scale, 41, measure=True)
-    control_alarms = [monitor(np.ones(days), 500 + k)[1] for k in range(3 if quick else 20)]
+    control_alarms = [monitor(np.ones(days), 500 + k)[1] for k in range(3 if quick else (6 if HUM else 20))]
     false_alarms = sum(a is not None for a in control_alarms)
     breach = next((d for d in range(days) if exp_succ[d] < lb), None)
     log(f"  drift starts day 20; alarm day {alarm_day}; success below the bound from day {breach}; "
@@ -209,7 +214,7 @@ def main(quick=False):
 
     # ---------------------------------------------------------------- outputs
     passport = {
-        "robot_policy": "box pusher, checkpoint policy() in sim.py",
+        "robot_policy": "walking humanoid pushing a crate, policy() in humanoid.py" if HUM else "box pusher, checkpoint policy() in sim.py",
         "site": "simulated warehouse aisle (hidden truth in core.REAL_SITE)",
         "claim": f"Real success rate is at least {lb:.1%} with 95% confidence "
                  f"(point estimate {est:.1%}).",
@@ -217,7 +222,7 @@ def main(quick=False):
         "breakdown": {"installation_probes": 3, "certification_trials": n_cert_real},
         "same_trials_without_twin_lower_bound": round(lb_real_only, 4),
         "conditions_of_validity": {
-            "box_start_m": [0.12, 0.30], "load_kg": [0.4, 2.0],
+            "start_m": list(CFG["x0"]), "load_kg": list(CFG["mass"]),
             "floor_friction_identified": [round(summ["friction"][0] - 2 * summ["friction"][1], 3),
                                           round(summ["friction"][0] + 2 * summ["friction"][1], 3)],
             "drive_strength_identified": [round(summ["drive"][0] - 2 * summ["drive"][1], 3),
@@ -275,7 +280,8 @@ def make_figures(curves, prior_iv, grid, xs, ms, p_real, pA, spread, trusted, be
     # Trust map
     fig, axs = plt.subplots(1, 3, figsize=(11.5, 3.9), sharey=True)
     shape = (len(ms), len(xs))
-    ext = [xs[0] - 0.018, xs[-1] + 0.018, ms[0] - 0.1, ms[-1] + 0.1]
+    hx, hm = (xs[1] - xs[0]) / 2, (ms[1] - ms[0]) / 2
+    ext = [xs[0] - hx, xs[-1] + hx, ms[0] - hm, ms[-1] + hm]
     panels = [(p_real, "Real success (hidden truth)", "Blues"),
               (pA, "Twin prediction (physics juror A)", "Blues"),
               (spread, "Juror disagreement", "Oranges")]
@@ -283,14 +289,14 @@ def make_figures(curves, prior_iv, grid, xs, ms, p_real, pA, spread, trusted, be
         im = ax.imshow(vals.reshape(shape), origin="lower", extent=ext, aspect="auto",
                        cmap=cmap, vmin=0, vmax=1)
         ax.set_title(title, loc="left", fontsize=10)
-        ax.set_xlabel("Box start position (m)")
+        ax.set_xlabel(CFG["x0_label"])
         ax.grid(False)
         fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03)
     for (x, m), t in zip(grid, trusted):
         if not t:
-            axs[2].add_patch(plt.Rectangle((x - 0.018, m - 0.1), 0.036, 0.2, fill=False,
+            axs[2].add_patch(plt.Rectangle((x - hx, m - hm), 2 * hx, 2 * hm, fill=False,
                                            edgecolor=INK, lw=1.2))
-    axs[0].set_ylabel("Box load (kg)")
+    axs[0].set_ylabel(CFG["mass_label"])
     axs[2].text(1.0, -0.22, "outlined = sim can't vouch (spread > 0.25)", transform=axs[2].transAxes,
                 ha="right", fontsize=8, color=INK)
     fig.tight_layout()
@@ -357,17 +363,22 @@ def write_report(pp, curves, bench, corr, errA, trusted, true_rate, generic_rate
     rate = lambda cs: f"{np.mean([c['real_failure_rate'] for c in cs]):.0%}" if cs else "n/a"
     n_trials = pp["breakdown"]["certification_trials"]
     lines = [
-        "# TwinProof demo: Reality Passport",
+        "# TwinProof demo: Reality Passport" + (" (walking humanoid)" if HUM else ""),
         "",
         f"**{pp['claim']}** Real trials used: {pp['real_trials_used']} (3 installation probes + "
         f"{n_trials} certification trials). The same {n_trials} trials without the twin give a bound "
         f"of {lb_real_only:.1%}. Hidden true success: {true_rate:.1%}. The developers' generic "
         f"simulator claimed {generic_rate:.1%}.",
         "",
-        "Everything here is simulated, including the \"real world\". It has hidden parameters, a "
-        "different contact model, a 0.4° floor tilt, patchy friction, sensor noise, and a motor that "
-        "loses force at speed. The twins model none of those. That lets every claim be checked "
-        "against the truth.",
+        ("A walking humanoid (hips, knees, ankles, shoulders, elbows) walks up to a crate and pushes "
+         "it into a target zone. A safety gantry stops it tipping over but gives no forward help. "
+         if HUM else "")
+        + "Everything here is simulated, including the \"real world\". It has hidden parameters, a "
+        + ("different contact model, a 0.5° floor slope, patchy friction, sensor noise, and dusty soles "
+           "that grip less than the twin assumes. " if HUM else
+           "different contact model, a 0.4° floor tilt, patchy friction, sensor noise, and a motor that "
+           "loses force at speed. ")
+        + "The twins model none of those. That lets every claim be checked against the truth.",
         "",
         "## Results at a glance",
         "",
@@ -390,18 +401,21 @@ def write_report(pp, curves, bench, corr, errA, trusted, true_rate, generic_rate
         "",
         "## 1–2. Capture and probe",
         "",
-        f"The twin starts with 651 hypotheses about floor friction and drive strength. Three real "
+        f"The twin starts with {len(core.FRICTION_GRID) * len(core.DRIVE_GRID)} hypotheses about "
+        f"{'crate' if HUM else 'floor'} friction and drive strength. Three real "
         f"pushes, chosen to reduce doubt about *task success*, narrowed the predicted success range "
         f"from {curves['decision'][0][0]:.0%} wide to {curves['decision'][0][3]:.0%} "
         f"(averaged over 30 repeats). Identified friction {summ['friction'][0]:.2f} ± "
-        f"{summ['friction'][1]:.2f} (true 0.34) and drive {summ['drive'][0]:.2f} ± "
-        f"{summ['drive'][1]:.2f} (true 0.88).",
+        f"{summ['friction'][1]:.2f} (true {core.REAL_SITE.friction}) and drive {summ['drive'][0]:.2f} ± "
+        f"{summ['drive'][1]:.2f} (true {core.REAL_SITE.drive}).",
         "",
-        "**Main lesson:** every strategy ends up confidently wrong. Reality's motor droop "
-        "cannot be expressed by the twin's two parameters, so calibration bends them to fit "
-        f"and the physics twin predicts {twin_only_rate:.0%} success against a true "
-        f"{true_rate:.0%}. Calibration alone cannot close a model-form gap, which is why "
-        "stages 3 and 5 exist.",
+        (f"**Main lesson:** calibration leaves the twin wrong. Reality has an effect "
+         f"({'slippery soles' if HUM else 'motor droop'}) that the twin's two parameters cannot express, "
+         f"so calibration bends them to fit and the physics twin predicts {twin_only_rate:.0%} success "
+         f"against a true {true_rate:.0%}. Calibration alone cannot close a model-form gap, which is why "
+         "stages 3 and 5 exist." if abs(twin_only_rate - true_rate) > 0.05 else
+         f"Here the calibrated physics twin lands close to the truth ({twin_only_rate:.0%} predicted, "
+         f"{true_rate:.0%} real): the unmodelled effects mostly cancel out on average, though not case by case."),
         "",
         "![probing](probing.png)",
         "",
@@ -409,7 +423,7 @@ def write_report(pp, curves, bench, corr, errA, trusted, true_rate, generic_rate
         "",
         f"Three jurors: physics engine A, physics engine B (different contact and integration "
         f"model), and a hybrid (physics plus a Gaussian-process correction learned from 40 logged "
-        f"real episodes, all loads, box start up to 0.22 m). They agree on {int(trusted.sum())} of "
+        f"real episodes, all loads, from the robot's usual starting spots). They agree on {int(trusted.sum())} of "
         f"{len(trusted)} cells. Where they agree, the physics twin's error against the truth is "
         f"{errA[trusted].mean():.2f}. Where they disagree, it is {errA[~trusted].mean():.2f}.",
         "",

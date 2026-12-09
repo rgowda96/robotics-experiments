@@ -14,24 +14,42 @@ TwinProof pipeline, stage by stage.
 every claim against ground truth. On a real robot, `RealRobot.run` would drive the hardware.
 """
 import multiprocessing as mp
+import os
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.stats import beta, norm
 
-from sim import PHYSICS_A, PHYSICS_B, ZONE, Scene, Site, policy, sample_conditions, success
+SCENE = os.environ.get("TWINPROOF_SCENE", "pusher")      # "pusher" (sim.py) or "humanoid"
 
-# Reality: hidden from the pipeline. A third contact model, plus unmodelled effects.
-PHYSICS_REAL = dict(integrator="RK4", cone="elliptic", impratio=3, solref="0.015 1")
-REAL_SITE = Site(friction=0.34, drive=0.88, tilt_deg=0.4, patchiness=0.06,
-                 sensor_noise=0.003, physics=PHYSICS_REAL, droop_v0=1.3)
+if SCENE == "humanoid":
+    from humanoid import (PHYSICS_A, PHYSICS_B, PHYSICS_REAL, ZONE, Scene, Site, policy,
+                          sample_conditions, success)
+    # Reality: a different contact model, a 0.5 degree slope, patchy rolling resistance, sensor noise,
+    # and dusty soles that grip less than the twin assumes (the twin has no knob for that).
+    REAL_SITE = Site(friction=0.13, drive=0.9, foot_friction=0.6, tilt_deg=0.5, patchiness=0.08,
+                     sensor_noise=0.01, physics=PHYSICS_REAL)
+    FRICTION_GRID = np.round(np.arange(0.04, 0.241, 0.02), 3)
+    DRIVE_GRID = np.round(np.arange(0.6, 1.101, 0.1), 3)
+    MODEL_ERR = 0.12
+    CFG = dict(x0=(1.25, 1.5), mass=(20.0, 60.0), x0_label="Trolley start (m)", mass_label="Trolley load (kg)",
+               x0_jitter=0.02, mass_jitter=3.0, cell=(0.06, 6.0), gp_scale=10.0,
+               probes=[(1.35, m, v, t) for m in (20.0, 40.0, 60.0) for v in (0.08, 0.12, 0.16) for t in (0.5, 0.8)])
+else:
+    from sim import PHYSICS_A, PHYSICS_B, ZONE, Scene, Site, policy, sample_conditions, success
+    # Reality: hidden from the pipeline. A third contact model, plus unmodelled effects.
+    PHYSICS_REAL = dict(integrator="RK4", cone="elliptic", impratio=3, solref="0.015 1")
+    REAL_SITE = Site(friction=0.34, drive=0.88, tilt_deg=0.4, patchiness=0.06,
+                     sensor_noise=0.003, physics=PHYSICS_REAL, droop_v0=1.3)
+    # Stage 1 prior: what a scan plus a vision-language guess can say about the floor and the robot.
+    FRICTION_GRID = np.round(np.arange(0.20, 0.801, 0.02), 3)
+    DRIVE_GRID = np.round(np.arange(0.70, 1.101, 0.02), 3)
+    MODEL_ERR = 0.012     # metres of disagreement we allow between twin and reality per measurement
+    CFG = dict(x0=(0.12, 0.30), mass=(0.4, 2.0), x0_label="Box start position (m)", mass_label="Box load (kg)",
+               x0_jitter=0.01, mass_jitter=0.08, cell=(0.03, 0.2), gp_scale=1.0,
+               probes=[(0.20, m, v, t) for m in (0.5, 1.2, 2.0) for v in (0.35, 0.6, 0.85) for t in (0.5, 0.8)])
 
 SITES = {"A": Site(physics=PHYSICS_A), "B": Site(physics=PHYSICS_B), "real": REAL_SITE}
-
-# Stage 1 prior: what a scan plus a vision-language guess can say about the floor and the robot.
-FRICTION_GRID = np.round(np.arange(0.20, 0.801, 0.02), 3)
-DRIVE_GRID = np.round(np.arange(0.70, 1.101, 0.02), 3)
-MODEL_ERR = 0.012     # metres of disagreement we allow between twin and reality per measurement
 
 # --------------------------------------------------------------------------- parallel rollouts
 _scenes = {}
@@ -114,7 +132,7 @@ class Twin:
         w = np.exp(w - w.max())
         self.weight = w / w.sum()
 
-    def top(self, mass=0.99, cap=16):
+    def top(self, mass=0.99, cap=6 if SCENE == "humanoid" else 16):
         order = np.argsort(-self.weight)
         k = int(np.searchsorted(np.cumsum(self.weight[order]), mass) + 1)
         return order[:min(k, cap)]
@@ -127,7 +145,7 @@ class Twin:
 
 
 # --------------------------------------------------------------------------- 2. probe
-PROBES = [(0.20, m, v, t) for m in (0.5, 1.2, 2.0) for v in (0.35, 0.6, 0.85) for t in (0.5, 0.8)]
+PROBES = CFG["probes"]
 
 
 def probe_predictions(twin, probes=PROBES):
@@ -200,6 +218,9 @@ def interval(weight, values, lo=0.05, hi=0.95):
 
 # --------------------------------------------------------------------------- 3. jurors
 _LS_GRID = [(lx, lm, lv) for lx in (0.05, 0.15, 0.5) for lm in (0.1, 0.2, 0.4, 0.8) for lv in (0.05, 0.15, 0.5)]
+# length scales are written for the pusher scene; stretch them to each scene's ranges
+_LS_SCALE = np.array([(CFG["x0"][1] - CFG["x0"][0]) / 0.18, (CFG["mass"][1] - CFG["mass"][0]) / 1.6,
+                      1.0 if SCENE == "pusher" else 0.15])
 
 
 class GPJuror:
@@ -210,7 +231,8 @@ class GPJuror:
         self.X, self.y = np.asarray(X, float), np.asarray(y, float)
         self.mu = float(np.mean(self.y))
         if ls is None:                       # pick hyperparameters by marginal likelihood
-            best = max(((np.array(l), f, n) for l in _LS_GRID for f in (0.02, 0.05, 0.1)
+            g = CFG["gp_scale"]
+            best = max(((np.array(l) * _LS_SCALE, f * g, n * g) for l in _LS_GRID for f in (0.02, 0.05, 0.1)
                         for n in (0.004, 0.008, 0.016)), key=lambda h: self._evidence(*h))
             ls, sf, sn = best
         self.ls, self.sf, self.sn = np.array(ls), sf, sn
@@ -286,7 +308,7 @@ def physics_mean_prediction(twin, conds):
 def failure_search(twin, rng, n_start=600, rounds=3, keep=40):
     """Cross-entropy style search for conditions where the policy fails in the twin.
     Returns distinct failure conditions and how far outside the zone each lands."""
-    lo, hi = np.array([0.12, 0.4]), np.array([0.30, 2.0])
+    lo, hi = np.array([CFG["x0"][0], CFG["mass"][0]]), np.array([CFG["x0"][1], CFG["mass"][1]])
     X = sample_conditions(rng, n_start)
     found = []
     for _ in range(rounds):
@@ -295,11 +317,11 @@ def failure_search(twin, rng, n_start=600, rounds=3, keep=40):
         found += [(x, m) for x, m in zip(X, miss) if m > 0]
         elite = X[np.argsort(-miss)[:keep]]
         X = np.clip(elite[rng.integers(len(elite), size=n_start // 2)] +
-                    rng.normal(0, [0.01, 0.08], (n_start // 2, 2)), lo, hi)
+                    rng.normal(0, [CFG["x0_jitter"], CFG["mass_jitter"]], (n_start // 2, 2)), lo, hi)
     found.sort(key=lambda t: -t[1])
     distinct = []
     for x, m in found:
-        if all(abs(x[0] - d[0][0]) > 0.03 or abs(x[1] - d[0][1]) > 0.15 for d in distinct):
+        if all(abs(x[0] - d[0][0]) > CFG["cell"][0] or abs(x[1] - d[0][1]) > 0.75 * CFG["cell"][1] for d in distinct):
             distinct.append((x, m))
     return distinct
 

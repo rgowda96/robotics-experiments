@@ -17,7 +17,7 @@ cd twinproof
 pip install -r requirements.txt
 python run_demo.py --quick     # about 1.5 minutes
 python run_demo.py             # full run, about 6 minutes on 2 CPU cores
-pytest tests                   # 13 fast checks
+pytest tests                   # 16 fast checks
 ```
 
 Results land in `results/`: `REPORT.md`, `passport.json` and four figures.
@@ -60,6 +60,18 @@ The issued passport: **real success is at least 64.7% with 95% confidence** (tru
 4. **Picking trials where the twin is unsure did not beat random picking** under a finite-sample bound. Importance weights widen the range the bound must allow for. This was a pitch idea; the data says no, for now.
 5. **The textbook statistics are not safe at small sample sizes.** The normal-approximation bound looked tighter but held only 87% of the time at 20 trials, against a promised 95%.
 
+## Walking humanoid version
+
+`humanoid.py` swaps the box pusher for a walking humanoid (hips, knees, ankles, shoulders, elbows; about 54 kg) that walks up to a loaded warehouse trolley and pushes it by its handle into a target zone. As in early real humanoid testing, a safety gantry keeps it from tipping over (springs on pelvis roll, pitch, yaw and half its weight), but gives no forward help: every metre comes from its own feet gripping the floor. Only the hands touch the trolley.
+
+The hidden "real world" has dusty soles that grip less than the twin assumes, a 0.5° slope, patchy rolling resistance, sensor noise and a different contact model.
+
+```bash
+TWINPROOF_SCENE=humanoid python run_demo.py --quick    # about 12 minutes on 2 CPU cores
+```
+
+Results go to `results_humanoid/`. Quick run: true success 50.7% (the generic simulator claimed 64%); passport bound 41.5% from 43 real trials; drift alarm on day 24 after a change on day 20. Two honest notes: juror disagreement was a much weaker gap detector here (correlation 0.24 vs 0.88 for the pusher), and marching in place with this scripted gait drifts backwards, so the walking is a scripted gait, not a trained controller.
+
 ## Using it with a real robot
 
 Everything that touches "reality" goes through `core.RealRobot.run(conditions)`, which returns the measured final box position for each trial. Replace that method with code that drives your robot and reads your sensor, and replace `sim.py` with a scene that matches your task. The statistics, trust map and monitor do not change.
@@ -68,7 +80,8 @@ Everything that touches "reality" goes through `core.RealRobot.run(conditions)`,
 
 | File | Contents |
 | --- | --- |
-| `sim.py` | MuJoCo scene, the policy under test, the deployment distribution |
+| `sim.py` | MuJoCo box-pusher scene, the policy under test, the deployment distribution |
+| `humanoid.py` | Walking humanoid pushing a trolley, same interface as `sim.py` |
 | `core.py` | The six stages |
 | `run_demo.py` | Runs everything, checks it against the hidden truth, writes the report |
 | `tests/test_twinproof.py` | Unit tests for the scene and the statistics |

@@ -1,0 +1,192 @@
+{
+  "robot_policy": "walking humanoid pushing a crate, policy() in humanoid.py",
+  "site": "simulated warehouse aisle (hidden truth in core.REAL_SITE)",
+  "claim": "Real success rate is at least 41.5% with 95% confidence (point estimate 45.2%).",
+  "real_trials_used": 43,
+  "breakdown": {
+    "installation_probes": 3,
+    "certification_trials": 40
+  },
+  "same_trials_without_twin_lower_bound": 0.4331,
+  "conditions_of_validity": {
+    "start_m": [
+      1.25,
+      1.5
+    ],
+    "load_kg": [
+      20.0,
+      60.0
+    ],
+    "floor_friction_identified": [
+      0.125,
+      0.152
+    ],
+    "drive_strength_identified": [
+      0.661,
+      1.317
+    ],
+    "void_if": "shadow-mode drift alarm fires, or floor surface / robot hardware changes"
+  },
+  "trust_map": {
+    "cells_trusted": 15,
+    "cells_total": 24,
+    "flagged": [
+      {
+        "box_start": 1.5,
+        "mass_kg": 20.0,
+        "juror_spread": 0.5
+      },
+      {
+        "box_start": 1.333,
+        "mass_kg": 28.0,
+        "juror_spread": 0.81
+      },
+      {
+        "box_start": 1.417,
+        "mass_kg": 28.0,
+        "juror_spread": 0.68
+      },
+      {
+        "box_start": 1.25,
+        "mass_kg": 44.0,
+        "juror_spread": 0.85
+      },
+      {
+        "box_start": 1.333,
+        "mass_kg": 44.0,
+        "juror_spread": 0.83
+      },
+      {
+        "box_start": 1.333,
+        "mass_kg": 52.0,
+        "juror_spread": 0.93
+      },
+      {
+        "box_start": 1.417,
+        "mass_kg": 52.0,
+        "juror_spread": 0.35
+      },
+      {
+        "box_start": 1.5,
+        "mass_kg": 52.0,
+        "juror_spread": 0.27
+      },
+      {
+        "box_start": 1.5,
+        "mass_kg": 60.0,
+        "juror_spread": 0.31
+      }
+    ]
+  },
+  "failure_catalogue": [
+    {
+      "box_start": 1.292,
+      "mass_kg": 60.0,
+      "twin_miss_m": 0.496,
+      "trusted": true,
+      "real_failure_rate": 1.0
+    },
+    {
+      "box_start": 1.292,
+      "mass_kg": 55.4,
+      "twin_miss_m": 0.457,
+      "trusted": false,
+      "real_failure_rate": 1.0
+    },
+    {
+      "box_start": 1.289,
+      "mass_kg": 48.94,
+      "twin_miss_m": 0.394,
+      "trusted": true,
+      "real_failure_rate": 1.0
+    },
+    {
+      "box_start": 1.356,
+      "mass_kg": 59.71,
+      "twin_miss_m": 0.324,
+      "trusted": true,
+      "real_failure_rate": 1.0
+    },
+    {
+      "box_start": 1.252,
+      "mass_kg": 20.0,
+      "twin_miss_m": 0.309,
+      "trusted": true,
+      "real_failure_rate": 1.0
+    },
+    {
+      "box_start": 1.289,
+      "mass_kg": 43.93,
+      "twin_miss_m": 0.299,
+      "trusted": false,
+      "real_failure_rate": 1.0
+    },
+    {
+      "box_start": 1.354,
+      "mass_kg": 54.38,
+      "twin_miss_m": 0.255,
+      "trusted": false,
+      "real_failure_rate": 1.0
+    },
+    {
+      "box_start": 1.365,
+      "mass_kg": 20.24,
+      "twin_miss_m": 0.174,
+      "trusted": true,
+      "real_failure_rate": 1.0
+    },
+    {
+      "box_start": 1.378,
+      "mass_kg": 24.9,
+      "twin_miss_m": 0.155,
+      "trusted": false,
+      "real_failure_rate": 0.8
+    },
+    {
+      "box_start": 1.254,
+      "mass_kg": 24.75,
+      "twin_miss_m": 0.155,
+      "trusted": true,
+      "real_failure_rate": 0.4
+    }
+  ],
+  "installation_probes": [
+    {
+      "box_start": 1.35,
+      "mass_kg": 20.0,
+      "speed": 0.16,
+      "push_s": 0.8,
+      "measured_x": 4.0609
+    },
+    {
+      "box_start": 1.35,
+      "mass_kg": 40.0,
+      "speed": 0.16,
+      "push_s": 0.8,
+      "measured_x": 2.0927
+    },
+    {
+      "box_start": 1.35,
+      "mass_kg": 40.0,
+      "speed": 0.08,
+      "push_s": 0.8,
+      "measured_x": 2.1456
+    }
+  ],
+  "validation_against_hidden_truth": {
+    "true_success_rate": 0.5067,
+    "generic_simulator_predicted": 0.64,
+    "bound_holds": true,
+    "drift_alarm_day": 24,
+    "drift_start_day": 20,
+    "bound_breached_day": 20,
+    "false_alarms_no_drift": "0/3",
+    "real_only_trials_for_same_bound": {
+      "20": 18,
+      "40": 46,
+      "80": 90,
+      "160": 200,
+      "320": 393
+    }
+  }
+}
