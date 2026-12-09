@@ -1,0 +1,55 @@
+name: twinfit
+
+# Tests TwinFit on the bundled real SO-101 sample, then calibrates twins from several public
+# SO-100/SO-101 datasets on Hugging Face and uploads the reports.
+on:
+  push:
+    paths:
+      - twinfit/**
+      - .github/workflows/twinfit.yml
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e "twinfit[test]"
+      - run: cd twinfit && pytest -v tests
+
+  calibrate:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        dataset:
+          - lerobot/svla_so101_pickplace
+          - lerobot/svla_so100_stacking
+          - lerobot/svla_so100_sorting
+          - lerobot/svla_so100_pickplace
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e twinfit
+      - name: Calibrate
+        run: |
+          out=out/$(echo "${{ matrix.dataset }}" | tr '/' '_')
+          twinfit "${{ matrix.dataset }}" --out "$out" --max-episodes 24 --no-copy-meshes
+          cat "$out/summary.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: twinfit-${{ strategy.job-index }}
+          path: |
+            out/**/report.html
+            out/**/summary.json
+            out/**/twinfit_params.json

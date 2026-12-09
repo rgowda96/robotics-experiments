@@ -1,0 +1,52 @@
+{
+  "kp": {
+    "shoulder_pan": 252.140952,
+    "shoulder_lift": 731.065151,
+    "elbow_flex": 976.63216,
+    "wrist_flex": 779.544976,
+    "wrist_roll": 1114.936212
+  },
+  "kv": {
+    "shoulder_pan": 1.034255,
+    "shoulder_lift": 1.712498,
+    "elbow_flex": 5.060523,
+    "wrist_flex": 2.868511,
+    "wrist_roll": 3.233732
+  },
+  "force": {
+    "shoulder_pan": 4.740887,
+    "shoulder_lift": 2.890489,
+    "elbow_flex": 12.01833,
+    "wrist_flex": 5.096021,
+    "wrist_roll": 2.5282
+  },
+  "frictionloss": {
+    "shoulder_pan": 0.239981,
+    "shoulder_lift": 0.142083,
+    "elbow_flex": 0.043105,
+    "wrist_flex": 0.100632,
+    "wrist_roll": 0.095674
+  },
+  "armature": {
+    "shoulder_pan": 0.023223,
+    "shoulder_lift": 0.021023,
+    "elbow_flex": 0.004459,
+    "wrist_flex": 0.040797,
+    "wrist_roll": 0.029658
+  },
+  "offset": {
+    "shoulder_pan": 0.0,
+    "shoulder_lift": 0.063172,
+    "elbow_flex": -0.007022,
+    "wrist_flex": -0.018578,
+    "wrist_roll": 0.0
+  },
+  "cmd_bias": {
+    "shoulder_pan": 0.009826,
+    "shoulder_lift": 0.671726,
+    "elbow_flex": 2.303073,
+    "wrist_flex": 0.206171,
+    "wrist_roll": -0.055474
+  },
+  "delay_s": 0.107347
+}

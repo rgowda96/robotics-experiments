@@ -1,0 +1,80 @@
+# TwinFit
+
+**Calibrate a MuJoCo digital twin of your SO-101 arm from data you already recorded. No robot connection, no GPU, one command.**
+
+Every LeRobot dataset already contains what a simulator needs to learn your arm: the commands that were sent (`action`) and where the arm actually went (`observation.state`). TwinFit replays those commands in MuJoCo, measures joint by joint how far the stock simulated arm drifts from your real one, and tunes the simulated servos until they match. You get back a calibrated MuJoCo model to train in, plus a report on what is physically different about your arm.
+
+```bash
+pip install -e twinfit
+twinfit lerobot/svla_so101_pickplace --out my_twin/      # any Hugging Face LeRobot dataset id
+twinfit path/to/my/local/dataset --out my_twin/           # or a local dataset folder
+```
+
+Outputs in `my_twin/`:
+
+| File | What it is |
+| --- | --- |
+| `so101_calibrated.xml` | MuJoCo model with fitted servo stiffness, damping, torque limits, joint friction and armature |
+| `twinfit_params.json` | All fitted values, including what MJCF can't express: command delay, leader/follower bias, calibration offsets |
+| `report.html` | Before/after error per joint on held-out episodes, replay plots, and plain-English findings |
+| `summary.json` | Machine-readable results |
+
+## Result on real SO-101 recordings
+
+On the 20 real episodes in [`samples/so101_pickplace`](../samples/so101_pickplace) (from `lerobot/svla_so101_pickplace`), fitted on 14 and tested on 6 it never saw:
+
+| Joint | Stock MuJoCo model | Calibrated twin | Reduction |
+| --- | --- | --- | --- |
+| Shoulder pan | 2.97 | 0.24 | 92% |
+| Shoulder lift | 3.54 | 0.55 | 84% |
+| Elbow | 3.51 | 0.55 | 84% |
+| Wrist flex | 2.22 | 0.39 | 82% |
+| Wrist roll | 1.18 | 0.16 | 86% |
+| **Mean** | **2.68** | **0.38** | **86%** |
+
+Mean absolute joint-position error in LeRobot's -100..100 units (about 1° per unit on most joints). The fit took 3.7 minutes on a laptop-class CPU.
+
+What it found about this arm:
+
+- **The arm lags its commands by 107 ms.** The stock model assumes zero delay. This alone is most of the gap.
+- **The elbow's leader and follower disagree by 2.3 units** (about 2°). The follower settles away from what the leader commands, a calibration mismatch worth fixing before collecting more demonstrations.
+- Shoulder-pan friction is far higher than the stock model's, and its servo is softer.
+
+See [`examples/so101_pickplace/report.html`](examples/so101_pickplace/report.html) for the full report.
+
+## Using the calibrated twin
+
+```python
+import mujoco
+model = mujoco.MjModel.from_xml_path("my_twin/so101_calibrated.xml")
+
+# Command delay and leader/follower bias are not expressible in MJCF; this helper applies them:
+from twinfit import CalibratedSO101
+arm = CalibratedSO101("my_twin/twinfit_params.json", xml="my_twin/so101_calibrated.xml", fps=30)
+arm.reset(first_state)          # joint positions in LeRobot units
+q = arm.step(command)           # one control tick; returns simulated positions in LeRobot units
+```
+
+Training a policy in the calibrated twin means it learns against the delay and servo behaviour of your real arm instead of an idealised one.
+
+## How it works
+
+1. **Load** `action` and `observation.state` for the five arm joints from a LeRobot v2/v3 dataset (local or Hugging Face). Units (degrees or the default -100..100 range) are detected.
+2. **Replay** each episode open-loop in the [MuJoCo Menagerie SO-101 model](twinfit/model/README.md): the simulated servos receive exactly the recorded commands at the dataset's frame rate.
+3. **Fit** a global command delay, then for each joint its servo stiffness and damping, torque limit, friction loss, armature, leader/follower bias and (for gravity-loaded joints) a calibration offset, by coordinate-wise Nelder-Mead on the tracking error. Two sweeps.
+4. **Validate** on held-out episodes (every third by default) and write the model and report.
+
+## Limits
+
+- Joint positions only; LeRobot datasets have no torque data, so mass and inertia are taken from the stock model.
+- The gripper is left out: it closes on objects, which a free-space replay can't model.
+- With the default -100..100 units, the mapping assumes each joint's calibrated range spans the model joint's range; the fitted offset and bias absorb most of the difference.
+- Built for the SO-101 (and the mechanically similar SO-100). Other arms need their own MJCF.
+
+## Tests
+
+```bash
+cd twinfit && pytest tests        # runs the fit on the real sample data, ~45 s
+```
+
+The bundled SO-101 model and meshes are from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) (Apache-2.0); see `twinfit/model/LICENSE`.

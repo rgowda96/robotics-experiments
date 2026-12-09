@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "twinfit"
+version = "0.1.0"
+description = "Calibrate a MuJoCo SO-101 digital twin from recorded LeRobot episodes - no robot, no GPU."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+dependencies = ["mujoco>=3.2", "numpy>=1.24", "scipy>=1.10", "pandas>=2.0", "pyarrow>=14", "huggingface_hub>=0.20"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+twinfit = "twinfit.cli:main"
+
+[tool.setuptools]
+packages = ["twinfit"]
+
+[tool.setuptools.package-data]
+twinfit = ["model/*.xml", "model/LICENSE", "model/README.md", "model/assets/*.stl"]
