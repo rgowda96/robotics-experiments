@@ -78,3 +78,16 @@ def test_studio_forks_start_from_reality(ds, tmp_path):
     fast = np.array(ep["forks"]["0:fast"]["q"]); real = np.array(ep["real_q"][:len(fast)])
     assert np.abs(fast - real).mean() > np.abs(np.array(asis["q"]) - real[:len(asis["q"])]).mean()
     assert len(data["trust"]) == data["horizon"] + 1 and os.path.exists(path)
+
+
+def test_preflight_matches_vendor_payload_rating_and_flags_load(ds):
+    from twinfit.preflight import analyse, max_payload_full_extension, summarise
+    assert 0.4 < max_payload_full_extension() < 0.6           # vendor: about 500 g at full extension
+    tw = Twin()
+    a, s = ds.episodes[0]
+    rep = summarise(*analyse(tw, Params(), a, s[0], ds.fps, ds.units), ds.fps)
+    assert rep["verdict"] in ("clear", "caution") and rep["payload_margin_kg_worst"] > 0
+    stretched = tw.to_units(np.array([0.0, 1.3, -1.2, 0.0, 0.0]), ds.units, np.zeros(5))   # worst-case reach
+    hold = np.tile(stretched, (len(a), 1))
+    rep2 = summarise(*analyse(tw, Params(), hold, hold[0], ds.fps, ds.units), ds.fps)
+    assert rep2["payload_margin_kg_worst"] < rep["payload_margin_kg_worst"]

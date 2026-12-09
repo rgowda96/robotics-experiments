@@ -59,6 +59,20 @@ cd studio && python -m http.server     # open http://localhost:8000
 
 What it showed on the real sample: a 300 g payload barely moves the arm's path (position servos hold it) but lifts shoulder torque from about 62% to 70% of its limit on average; worn servos move the arm 1.3 units away from reality; fixing the elbow calibration changes its path by about 0.9 units.
 
+## Pre-flight: check a run before the real arm moves
+
+SO-101 owners are told to "let servos cool" and keep payloads under "about 500 g at full extension", with no tool that puts numbers on a specific run. Pre-flight drives your calibrated twin with any command sequence (a policy rollout, a teleop recording) and reports:
+
+- **Holding load** per joint: torque needed against gravity as a fraction of the STS3215's rated torque, and the longest stretch above 50% (heat build-up)
+- **Payload margin**: how much extra mass the gripper could hold at the worst moment, keeping 20% of torque in reserve
+- **Where the servos max out** on fast moves (where the real arm will lag) and any joint-limit contact
+
+```bash
+twinfit-preflight lerobot/svla_so101_pickplace --params my_twin/twinfit_params.json --episodes 2 5
+```
+
+Sanity check: the twin's worst-case static payload at full extension (0.44 m reach) is 505 g, matching the vendor's ~500 g guidance. On the real sample episodes, peak holding load stays at or under 16% of rated torque and the payload margin never drops below about 820 g.
+
 ## Using the calibrated twin
 
 ```python

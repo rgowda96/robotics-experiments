@@ -56,6 +56,10 @@ button:focus-visible,select:focus-visible,.chip:focus-visible{outline:3px solid 
 .divs svg{width:100%;height:64px;display:block}
 .verdict{font-size:14px;margin:8px 0 0}
 .trust{font-size:13px;color:var(--mute);margin:8px 0 0}
+.pill{font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;margin-left:6px;vertical-align:2px}
+.pill.clear{background:color-mix(in srgb,#1a7f37 18%,transparent);color:light-dark(#1a7f37,#56d364)}.pill.caution{background:color-mix(in srgb,var(--hot) 18%,transparent);color:var(--hot)}
+.pfk{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px}.pfk b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.pfk span{font-size:12px;color:var(--mute)}
+#pf-chart svg{width:100%;height:70px;display:block}.pfl{margin:8px 0 0;padding-left:18px;font-size:13px}.pfl li{margin-bottom:4px}
 .load{position:absolute;inset:0;display:grid;place-items:center;font-size:14px;color:var(--mute)}
 @media(max-width:920px){.app{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>
@@ -85,7 +89,12 @@ button:focus-visible,select:focus-visible,.chip:focus-visible{outline:3px solid 
   </div>
   <div class="side">
     <div class="card"><h2>What if…</h2><div class="chips" id="chips"></div><p class="desc" id="desc"></p></div>
-    <div class="card"><h2>X-ray: joint torque, % of limit</h2><div class="xr" id="xr"></div>
+    <div class="card" id="pf"><h2>Pre-flight check <span class="pill" id="pf-verdict"></span></h2>
+      <div class="pfk"><div><b id="pf-margin"></b><span>payload margin at the worst moment</span></div><div><b id="pf-hold"></b><span>peak holding load (shoulder/elbow)</span></div></div>
+      <div id="pf-chart"></div>
+      <ul class="pfl" id="pf-list"></ul>
+      <p class="desc">Run on your calibrated twin before the real arm moves. Payload margin keeps 20% of rated torque in reserve; this arm's twin gives 505 g at full extension, matching the vendor's ~500 g rating.</p></div>
+    <div class="card"><h2>X-ray: servo effort, % of max</h2><div class="xr" id="xr"></div>
       <p class="desc">Estimated by the twin. The real arm never recorded this.</p></div>
     <div class="card"><h2>Fork vs reality, next 3 s</h2><div class="divs" id="divs"></div>
       <p class="verdict" id="verdict"></p><p class="trust" id="trust"></p></div>
@@ -191,12 +200,25 @@ function analysis(){
   $("verdict").textContent = v;
   $("trust").textContent = `Trust band (shaded): on episodes the calibration never saw, the twin started from a real moment stays within ${tr.toFixed(2)} units of the real arm over these 3 s.` + (wi === "payload" || wi === "fast" ? " This what-if goes beyond the recorded data, so treat it as an estimate." : "");
 }
+function preflight(){
+  const P = E.preflight, ms = P.margin_series, n = ms.length, W = 300, H = 70;
+  $("pf-verdict").textContent = P.verdict === "clear" ? "Clear to run" : "Caution"; $("pf-verdict").className = "pill " + P.verdict;
+  $("pf-margin").textContent = P.payload_margin_kg_worst == null ? "–" : Math.round(1000 * P.payload_margin_kg_worst) + " g";
+  const J = P.joints; $("pf-hold").textContent = Math.round(100 * Math.max(J.shoulder_lift.peak_hold, J.elbow_flex.peak_hold)) + "% of rated";
+  const vals = ms.filter(v => v != null), hi = Math.max(1.0, ...vals);
+  const X = i => 2 + (W - 4) * i / Math.max(1, n - 1), Y = v => 6 + (H - 20) * (1 - v / hi);
+  const pts = ms.map((v, i) => v == null ? null : `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).filter(Boolean).join(" ");
+  const f0 = Math.round(t0), x0 = X(Math.min(n - 1, f0)), x1 = X(Math.min(n - 1, f0 + D.horizon));
+  $("pf-chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="payload margin over the episode"><rect x="${x0}" y="0" width="${Math.max(1, x1 - x0)}" height="${H - 14}" fill="var(--band)"/><polyline points="${pts}" fill="none" stroke="var(--fork)" stroke-width="2"/><text x="2" y="${H - 2}" font-size="10" fill="var(--mute)">payload margin over the episode (kg), fork window shaded</text></svg>`;
+  const items = P.warnings.map(w => `<li><b>${esc(w)}</b></li>`).concat(P.notes.slice(0, 3).map(w => `<li>${esc(w)}</li>`));
+  $("pf-list").innerHTML = items.length ? items.join("") : "<li>No sustained holding load, no joint-limit contact.</li>";
+}
 function chips(){
   $("chips").innerHTML = D.whatifs.map(w => `<button class="chip${w.key === wi ? " on" : ""}" data-k="${esc(w.key)}">${esc(w.label)}</button>`).join("");
   $("desc").textContent = D.whatifs.find(w => w.key === wi).desc;
 }
 function select(play){
-  track(); chips(); analysis(); t = startT(); frame();
+  track(); chips(); analysis(); preflight(); t = startT(); frame();
   if (play) { playing = true; }
 }
 $("chips").onclick = ev => { const b = ev.target.closest(".chip"); if (!b) return; wi = b.dataset.k; select(true); };

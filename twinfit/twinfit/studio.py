@@ -20,6 +20,7 @@ import mujoco
 import numpy as np
 
 from .core import JOINTS, Params, Twin, episode_errors, load_dataset
+from .preflight import analyse as pf_analyse, summarise as pf_summarise
 
 BODIES = ["base", "shoulder", "upper_arm", "lower_arm", "wrist", "gripper"]
 HORIZON_S = 3.0
@@ -145,7 +146,11 @@ def build(dataset, params_path, out_dir, episodes=None, fork_every_s=0.5, max_ep
                 q, pts, tq = R.run(ds, a, s, t0, H, key)
                 forks[f"{t0}:{key}"] = dict(q=np.round(q, 2).tolist(), p=np.round(pts, 4).tolist(),
                                             tq=np.round(tq, 3).tolist())
-        eps.append(dict(index=e, frames=len(a), real_q=np.round(s, 2).tolist(),
+        hold, sat, margin, track, at_lim = pf_analyse(Twin(), p, a, s[0], ds.fps, ds.units)
+        pre = pf_summarise(hold, sat, margin, track, at_lim, ds.fps)
+        pre["margin_series"] = [None if not np.isfinite(v) else round(float(v), 3) for v in margin]
+        pre["hold_series"] = np.round(hold, 3).tolist()
+        eps.append(dict(index=e, frames=len(a), real_q=np.round(s, 2).tolist(), preflight=pre,
                         real_p=np.round(real_pts, 4).tolist(), real_tq=np.round(full_tq, 3).tolist(),
                         forks=forks))
     data = dict(dataset=str(dataset), fps=ds.fps, units=ds.units, joints=JOINTS, bodies=BODIES + ["tip"],
