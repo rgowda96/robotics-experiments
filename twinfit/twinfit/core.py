@@ -21,6 +21,29 @@ GRAVITY_JOINTS = ["shoulder_lift", "elbow_flex", "wrist_flex"]
 
 
 # --------------------------------------------------------------------------- data
+def _clean(name):
+    n = str(name).split(".")[0].lower()
+    for pre in ("main_", "follower_", "observation_", "action_"):
+        n = n[len(pre):] if n.startswith(pre) else n
+    return n
+
+
+def joint_indices(names, dim):
+    """Column of each arm joint in a dataset's action/state vector. Handles LeRobot v3 names
+    ('shoulder_pan.pos'), older v2 names ('main_shoulder_pan') and nested name dicts; falls back
+    to the standard SO-100/101 order for an unnamed 6-dim vector."""
+    if isinstance(names, dict):
+        names = next(iter(names.values()))
+    if names:
+        clean = [_clean(n) for n in names]
+        if all(j in clean for j in JOINTS):
+            return [clean.index(j) for j in JOINTS]
+    if dim == 6:
+        return list(range(5))
+    raise ValueError(f"Can't find SO-100/101 arm joints in action names {names}")
+
+
+
 @dataclass
 class Dataset:
     name: str
@@ -51,9 +74,7 @@ def load_dataset(source, max_episodes=None, cache_dir=None):
         raise FileNotFoundError(f"No parquet data found in {path}")
     df = pd.concat([pd.read_parquet(f, columns=["action", "observation.state", "episode_index", "frame_index"])
                     for f in files], ignore_index=True)
-    names = info["features"]["action"]["names"]
-    names = names if isinstance(names, list) else list(names.values())[0]
-    idx = [next(i for i, n in enumerate(names) if n.split(".")[0] == j) for j in JOINTS]
+    idx = joint_indices(info["features"]["action"].get("names"), info["features"]["action"]["shape"][0])
     eps = []
     for e, g in df.sort_values(["episode_index", "frame_index"]).groupby("episode_index"):
         a = np.stack(g["action"].values)[:, idx].astype(float)
